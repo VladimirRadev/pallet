@@ -40,95 +40,95 @@ Request failed '[Jail operation failed]'
 + qcmctl pod create -I /tmp/pod.json
 Request failed '[Jail operation failed]'
 + qcmctl pod create -I /tmp/host.json
-72faeed3e6a5b70666088d2fa7941355782646e8c4841c459fbfb6f036c15f98
+902f7d5f6c4db64b680eb7991d7134ed5ecd1fe3e7222072e01c8b9869116f52
 + qcmctl pod list
 NAME         POD ID         STATE   CREATED               
-repro-host   72faeed3e6a5   Ready   2026-11-30 11:31:54   
+repro-host   902f7d5f6c4d   Ready   2026-11-30 12:14:56   
 + cat /tmp/qcmgr.log
 + PATH=/proc/boot
 [ERR] Process spawn failed [No such file or directory]
-[ERR] Failed to create empty jail '3531ea91a56ef60ccaf022580e8868ef8e4817bc16f55c5e2816da1395a3e2dd
-[ERR] Failed to create jail for pod '3531ea91a56ef60ccaf022580e8868ef8e4817bc16f55c5e2816da1395a3e2dd'
+[ERR] Failed to create empty jail '2e9971d49461286ebc2f302ac18b32a7acdd3c08ba320b331c371f7d720b4aff
+[ERR] Failed to create jail for pod '2e9971d49461286ebc2f302ac18b32a7acdd3c08ba320b331c371f7d720b4aff'
 [ERR] Process spawn failed [No such file or directory]
-[ERR] Failed to create jail '31569bf0336d5ab182e57ab89830b66e93af99bf5ef934492c92386b2d84f7d6
-[ERR] Failed to create jail for pod '31569bf0336d5ab182e57ab89830b66e93af99bf5ef934492c92386b2d84f7d6'
+[ERR] Failed to create jail '2f816154283ba9d8044fea8a0c56bfcaecd734eb20b036a2d79d0664c3bec55b
+[ERR] Failed to create jail for pod '2f816154283ba9d8044fea8a0c56bfcaecd734eb20b036a2d79d0664c3bec55b'
 + qcmctl pod remove repro-host
 + rm /tmp/none.json /tmp/pod.json /tmp/host.json /tmp/qrunc.log /tmp/qcmgr.log
 [exit status 0]
 
 $ pallet vm stop ~/qnx-vm/pallet && pallet vm start ~/qnx-vm/pallet
 pallet: VM stopped
-pallet: QNX target booted (QEMU pid 16140); ssh on 127.0.0.1:2222, key /home/vladi/qnx-vm/pallet/id_ed25519
+pallet: QNX target booted (QEMU pid 41166); ssh on 127.0.0.1:2222, key /home/vladi/qnx-vm/pallet/id_ed25519
 next: pallet run --vm /home/vladi/qnx-vm/pallet
 [exit status 0]
 
 $ pallet run --vm ~/qnx-vm/pallet --network none
 pallet: copy out/hello-x86_64.oci.tar -> root@127.0.0.1:/tmp/pallet-hello.oci.tar
 target# qcmctl image import /tmp/pallet-hello.oci.tar -n local/hello:v1
-sha256:960a15ea8532d9d51d9d67f293ef8719a9ac0992f58c4076e5622969b1e1babe
+sha256:3734f22d39a9b5ea64b46b2d5efda810b51276f1f165d65e3cbac04e370034d6
 pallet: pod pallet-hello, network none (network_namespace 4)
 target# qcmctl pod create -I /tmp/pallet-hello.pod.json
-8aff2382b030895e38d60127e295650142a3f1736ef885c80d1ec1a98910c7a4
+f6b4ec0f9b84eee968c2b7e66a1b997d63bea5b8a66e804128cd7f6361e26a1f
 target# qcmctl container create -I /tmp/pallet-hello.ctr.json -p pallet-hello
-fdce6dd8c88807d6686eb0219f06229ec195a8c4332423ed9d1c22d3399ad713
+c883cce3fafbc0f46445351554fe6bad4b6674d5bd6ff3278e6c2f0f5693016d
 target# qcmctl container start pallet-hello
 target# qcmctl container logs pallet-hello
 Hello from a QNX container!
   system  QNX 8.0.0 x86pc
   user    uid=1000 gid=1000
-  pid     999448
+  pid     835608
 pallet: container pallet-hello exited with code 0
 [exit status 0]
 
 $ pallet run --vm ~/qnx-vm/pallet --network host
 pallet: copy out/hello-x86_64.oci.tar -> root@127.0.0.1:/tmp/pallet-hello.oci.tar
 target# qcmctl image import /tmp/pallet-hello.oci.tar -n local/hello:v1
-sha256:960a15ea8532d9d51d9d67f293ef8719a9ac0992f58c4076e5622969b1e1babe
+sha256:3734f22d39a9b5ea64b46b2d5efda810b51276f1f165d65e3cbac04e370034d6
 pallet: pod pallet-hello, network host (network_namespace 2)
 target# qcmctl pod create -I /tmp/pallet-hello.pod.json
-16b099de4f02c21d15b4a12c9000d572165c1851d6166d566606c0464ac06bd1
+eabf1b141fe4c3dbb7891a6bde55e83f66697dccadcff3b3fcbbd1ebb48c8428
 target# qcmctl container create -I /tmp/pallet-hello.ctr.json -p pallet-hello
-5e517d0148af72f919dcd0b7fa3165a40114dc40bbf40718718913c2c587292d
+70b9b699e7d51953e8bd9aa95d0620f54be10bddfe6957e1bfa289f8ef291ee8
 target# qcmctl container start pallet-hello
 target# qcmctl container logs pallet-hello
 Hello from a QNX container!
   system  QNX 8.0.0 x86pc
   user    uid=1000 gid=1000
-  pid     1519640
+  pid     1110040
 pallet: container pallet-hello exited with code 0
 [exit status 0]
 
 $ pallet run --vm ~/qnx-vm/pallet --network pod --keep
 pallet: copy out/hello-x86_64.oci.tar -> root@127.0.0.1:/tmp/pallet-hello.oci.tar
 target# qcmctl image import /tmp/pallet-hello.oci.tar -n local/hello:v1
-sha256:960a15ea8532d9d51d9d67f293ef8719a9ac0992f58c4076e5622969b1e1babe
+sha256:3734f22d39a9b5ea64b46b2d5efda810b51276f1f165d65e3cbac04e370034d6
 pallet: pod pallet-hello, network pod (network_namespace 0)
 target# qcmctl pod create -I /tmp/pallet-hello.pod.json
-3c9783483577e09a352bebb1ef5d99209b3a72fd2fd0cfff26b05b71ad0ca36c
+b38a0bd2790f2bfb5eee10ecd08831764efd98db7bd3ef22e96071e1bf8b2f42
 target# qcmctl container create -I /tmp/pallet-hello.ctr.json -p pallet-hello
-570f1ae54eb2173c18fc4b303d0f19aa0f3bf16d1a089b971418ab5fec071de7
+82e1046eee4f1d1e7b2e3ce0a4a27205edf9dab7e75a975b6b3819616b4ec670
 target# qcmctl container start pallet-hello
 target# qcmctl container logs pallet-hello
 Hello from a QNX container!
   system  QNX 8.0.0 x86pc
   user    uid=1000 gid=1000
-  pid     2064408
+  pid     1404952
 pallet: container pallet-hello exited with code 0
 [exit status 0]
 
 $ ssh -p 2222 -i ~/qnx-vm/pallet/id_ed25519 -o UserKnownHostsFile=$HOME/qnx-vm/pallet/known_hosts -o LogLevel=ERROR root@127.0.0.1 "qcmctl pod status pallet-hello; ifconfig -l; qcmctl container remove pallet-hello; qcmctl pod remove pallet-hello; qcmctl image remove local/hello:v1; rm /tmp/pallet-hello.*"
 FIELD        VALUE        
 Name         pallet-hello
-Pod ID       3c9783483577e09a352bebb1ef5d99209b3a72fd2fd0cfff26b05b71ad0ca36c
+Pod ID       b38a0bd2790f2bfb5eee10ecd08831764efd98db7bd3ef22e96071e1bf8b2f42
 State        Ready
 IP Address   172.17.0.2
 Hostname     
-Created      2026-11-30 11:33:07
+Created      2026-11-30 12:15:36
 Containers   1
              ----------------------------------------------------------------
 Name         pallet-hello
-Container ID 570f1ae54eb2173c18fc4b303d0f19aa0f3bf16d1a089b971418ab5fec071de7
+Container ID 82e1046eee4f1d1e7b2e3ce0a4a27205edf9dab7e75a975b6b3819616b4ec670
 State        Exited
-enc0 lo0 pflog0 pfsync0 vtnet0 qcmgrbr0 epair3066a
+enc0 lo0 pflog0 pfsync0 vtnet0 qcmgrbr0 epair5382a
 [exit status 0]
 

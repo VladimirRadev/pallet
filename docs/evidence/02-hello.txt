@@ -1,4 +1,4 @@
-$ make clean && make
+$ make clean && make 2>&1 | grep -v "Clock skew\|in the future"
 rm -rf x86_64 aarch64le
 mkdir -p x86_64
 qcc -Vgcc_ntox86_64 -O2 -Wall -o x86_64/hello hello.c
@@ -20,7 +20,7 @@ pallet 0.1.0: QNX SDP 8.0 at /home/vladi/qnx800 (com.qnx.qnx800 8.0.0.00141T2023
 [x86_64] check: 0 errors, 0 warnings, 2 notes
   info    PAL-I201 debug-info: /app/hello: carries 1202 bytes of debug sections; strip it to shrink the image
   info    PAL-I201 debug-info: /proc/boot/libgcc_s.so.1: carries 428693 bytes of debug sections; strip it to shrink the image
-[x86_64] wrote out/hello-x86_64.oci.tar (716800 bytes), image local/hello:v1, manifest sha256:683d279eb19552c1c233e7fade01c4f4984980716a13ff7e2577b9c9eeb35876
+[x86_64] wrote out/hello-x86_64.oci.tar (716800 bytes), image local/hello:v1, manifest sha256:a5b54015cf8719408d6cc14f7f9546f9ebf9bea9a8adda9e80a4eff00aa6b35c
 [x86_64] wrote out/hello-x86_64.spdx.json
 [aarch64le] 10 entries; 3 files resolved from the SDP:
   /proc/boot/ldqnx-64.so.2         com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L interpreter of /app/hello
@@ -29,24 +29,24 @@ pallet 0.1.0: QNX SDP 8.0 at /home/vladi/qnx800 (com.qnx.qnx800 8.0.0.00141T2023
 [aarch64le] check: 0 errors, 0 warnings, 2 notes
   info    PAL-I201 debug-info: /app/hello: carries 446 bytes of debug sections; strip it to shrink the image
   info    PAL-I201 debug-info: /proc/boot/libgcc_s.so.1: carries 338081 bytes of debug sections; strip it to shrink the image
-[aarch64le] wrote out/hello-aarch64le.oci.tar (686080 bytes), image local/hello:v1, manifest sha256:4b0155098cdf67c2df6272168a86bdbeb94391a5c4c51f01d5ca3b85f8e4ca75
+[aarch64le] wrote out/hello-aarch64le.oci.tar (686080 bytes), image local/hello:v1, manifest sha256:08985125b79d055cc8238853460c0eccb51bcdce3b84a80ace3227a018ca0c9d
 [aarch64le] wrote out/hello-aarch64le.spdx.json
 [exit status 0]
 
 $ pallet build --out out/again > /dev/null && sha256sum out/*.oci.tar out/again/*.oci.tar
-c0d09b0e42949964b2cabf6ec79d3e517222f09d65f491b29da06807692c6c4f  out/hello-aarch64le.oci.tar
-effcf2e74f9c7cb18164cb0c3ad8e67e3e120c1858587699010c876b73498f00  out/hello-x86_64.oci.tar
-c0d09b0e42949964b2cabf6ec79d3e517222f09d65f491b29da06807692c6c4f  out/again/hello-aarch64le.oci.tar
-effcf2e74f9c7cb18164cb0c3ad8e67e3e120c1858587699010c876b73498f00  out/again/hello-x86_64.oci.tar
+162442e9593b7f862c5cfce48301a01df09fa50fcdc29b6274438cf13d97e43a  out/hello-aarch64le.oci.tar
+c84af0396e6eef2cddd9f1d7109003b141e1b5fa2dcae289608e9c32f3f37712  out/hello-x86_64.oci.tar
+162442e9593b7f862c5cfce48301a01df09fa50fcdc29b6274438cf13d97e43a  out/again/hello-aarch64le.oci.tar
+c84af0396e6eef2cddd9f1d7109003b141e1b5fa2dcae289608e9c32f3f37712  out/again/hello-x86_64.oci.tar
 [exit status 0]
 
 $ pallet inspect out/hello-x86_64.oci.tar
 image     local/hello:v1
-manifest  sha256:683d279eb19552c1c233e7fade01c4f4984980716a13ff7e2577b9c9eeb35876
+manifest  sha256:a5b54015cf8719408d6cc14f7f9546f9ebf9bea9a8adda9e80a4eff00aa6b35c
 arch      x86_64 (OCI amd64/linux)
 user      1000:1000
 command   /app/hello
-env       (none)
+env       LD_LIBRARY_PATH=/proc/boot
 d0755     0:0             0 /app
 -0755     0:0          9440 /app/hello  [x86_64, needs libc.so.6 libgcc_s.so.1]
 d0755     0:0             0 /proc
@@ -68,23 +68,23 @@ $ pallet check out/hello-aarch64le.oci.tar
 $ pallet run --vm ~/qnx-vm/pallet
 pallet: copy out/hello-x86_64.oci.tar -> root@127.0.0.1:/tmp/pallet-hello.oci.tar
 target# qcmctl image import /tmp/pallet-hello.oci.tar -n local/hello:v1
-sha256:960a15ea8532d9d51d9d67f293ef8719a9ac0992f58c4076e5622969b1e1babe
+sha256:3734f22d39a9b5ea64b46b2d5efda810b51276f1f165d65e3cbac04e370034d6
 pallet: pod pallet-hello, network none (network_namespace 4)
 target# qcmctl pod create -I /tmp/pallet-hello.pod.json
-bd21358730ff575734d85e7bb0b4292d7c1e6737d0202c28d9a93b0d14fa1c88
+6241e6c91eaac2233770a6243cb51e44b668ce2678af77865ecc333a502af623
 target# qcmctl container create -I /tmp/pallet-hello.ctr.json -p pallet-hello
-c124c7fdd0dbf75fa736f837794cb9cdff87baec73142f02f0b1da3d23ee343e
+9e6f0d8a62199075130331513e2f6ba75d8ad609423d6f13d997f2cc1b06a214
 target# qcmctl container start pallet-hello
 target# qcmctl container logs pallet-hello
 Hello from a QNX container!
   system  QNX 8.0.0 x86pc
   user    uid=1000 gid=1000
-  pid     1605656
+  pid     835608
 pallet: container pallet-hello exited with code 0
 [exit status 0]
 
 $ python3 -c "import json; d = json.load(open(\"out/hello-x86_64.spdx.json\")); [print(p[\"name\"], p[\"versionInfo\"]) for p in d[\"packages\"]]"
-local/hello:v1 sha256:683d279eb19552c1c233e7fade01c4f4984980716a13ff7e2577b9c9eeb35876
+local/hello:v1 sha256:a5b54015cf8719408d6cc14f7f9546f9ebf9bea9a8adda9e80a4eff00aa6b35c
 com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L
 com.qnx.qnx800.target.tools.cpp 12.2.0.01008T202610011452L
 [exit status 0]
