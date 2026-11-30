@@ -1,0 +1,108 @@
+$ date -u; uname -srm; pallet --version; qemu-system-x86_64 --version | head -1; grep -w _NTO_VERSION $QNX_TARGET/usr/include/sys/nto_version.h; ls $QNX_TARGET/../../.packages/metadata | grep -E "containers|qnx800$"
+Mon Nov 30 11:26:42 UTC 2026
+Linux 6.6.87.2-microsoft-standard-WSL2 x86_64
+pallet 0.1.0
+QEMU emulator version 6.2.0 (Debian 1:6.2+dfsg-2ubuntu6.31-eci1)
+#define _NTO_VERSION	800	/* version number * 100 */
+com.qnx.qnx800
+com.qnx.qnx800.target.containers.group
+com.qnx.qnx800.target.containers.manager
+com.qnx.qnx800.target.containers.runtime
+com.qnx.qnx800.target.containers.utils
+[exit status 0]
+
+$ pallet vm create ~/qnx-vm/pallet
+Options changed
+Generating output/build/mount_fs.sh
+Generating output/build/expandfs.sh
+Generating output/build/post_startup.sh
+Generating output/build/start_net.sh
+Generating output/build/startup.sh
+Generating output/build/passwd
+Generating output/build/group
+Generating output/build/shadow
+Generating output/build/ifs.build
+Generating output/build/system.build
+Generating output/build/data.build
+Generating output/build/qemu_options
+Building disk
+Generating system partition . . .
+Generating data partition . . .
+Generating ifs . . .
+Building boot partition . . .
+Building disk . . .
+Target type: qemu
+Architecture: x86_64
+Security: no
+Repositories:
+    
+    /home/vladi/qnx800/target/qnx
+
+Options with non-default values:
+
+
+For full list of options, run "mkqnximage --options"
+pallet: QNX 8.0 x86_64 image built in /home/vladi/qnx-vm/pallet; root ssh key /home/vladi/qnx-vm/pallet/id_ed25519
+next: pallet vm start /home/vladi/qnx-vm/pallet
+[exit status 0]
+
+$ cat ~/qnx-vm/pallet/local/snippets/system_files.custom ~/qnx-vm/pallet/local/snippets/post_start.custom
+# local/snippets/system_files.custom, written by Pallet (pallet vm create)
+# Adds the QNX Containers 1.0 runtime from QNX SDP 8.0 to the system partition.
+# Paths on the right are relative to the SDP target directory of the image arch.
+# The other libraries these need (libjail, libjson, libcurl, libsecpol, libqh,
+# libslog2, libsocket) are already part of the default mkqnximage image.
+[perms=0555] bin/qcmgr=usr/bin/qcmgr
+[perms=0555] bin/qrunc=usr/bin/qrunc
+[perms=0555] bin/qcmctl=usr/bin/qcmctl
+[perms=0555] lib/libqcmgr.so.1=usr/lib/libqcmgr.so.1
+[perms=0555] lib/libqrunc.so.1=usr/lib/libqrunc.so.1
+[perms=0555] lib/libcontainer.so.1=lib/libcontainer.so.1
+# qcmgr starts the network jail of NONE and POD pods with posix_spawnp("jail"),
+# so jail must be on PATH. Without it pod creation fails with
+# "Process spawn failed [No such file or directory]".
+[perms=0555] bin/jail=usr/sbin/jail
+# local/snippets/post_start.custom, written by Pallet (pallet vm create)
+# Starts the QNX Containers 1.0 stack at boot, as described in the QNX
+# Containers user guide (Starting the QNX Container Runtime / Manager).
+mkdir -p /var/lib /var/run
+# POD network mode needs a bridge that exists before qcmgr starts (qcmgr -b).
+ifconfig bridge create name qcmgrbr0
+# External access for POD pods uses packet filter NAT and IP forwarding (qcmgr -i).
+pfctl -e -q
+sysctl net.inet.ip.forwarding=1 >/dev/null
+# qrunc must run before qcmgr; both log to slogger2 (read with slog2info).
+qrunc -l "locations=slog2,slogpages=8,verbosity=info" &
+waitfor /dev/containers/qrunc 10
+# qcmgr -i reads the IPv4 address of vtnet0, which DHCP assigns a few seconds
+# into boot; without it qcmgr exits. Wait up to 30 s for the address.
+if_up -r 30 vtnet0
+qcmgr -b qcmgrbr0 -i vtnet0 -l "locations=slog2,slogpages=8,verbosity=info" &
+waitfor /dev/containers/qcmgr 10
+echo "QNX Containers ready: qrunc and qcmgr are running (Pallet snippet)"
+[exit status 0]
+
+$ pallet vm start ~/qnx-vm/pallet
+pallet: QNX target booted (QEMU pid 13654); ssh on 127.0.0.1:2222, key /home/vladi/qnx-vm/pallet/id_ed25519
+next: pallet run --vm /home/vladi/qnx-vm/pallet
+[exit status 0]
+
+$ grep -E "QNX Containers ready|Startup complete" ~/qnx-vm/pallet/serial.log
+QNX Containers ready: qrunc and qcmgr are running (Pallet snippet)
+Startup complete
+[exit status 0]
+
+$ ssh -p 2222 -i ~/qnx-vm/pallet/id_ed25519 -o UserKnownHostsFile=$HOME/qnx-vm/pallet/known_hosts -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR root@127.0.0.1 "uname -a; pidin -f an ar | grep -E \"qrunc|qcmgr\"; ls /dev/containers; which jail qcmctl; ifconfig -l; qcmctl image list; qcmctl pod list"
+QNX qnxpallet 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+  315411 qrunc -l locations=slog2,slogpages=8,verbosity=info 
+  458772 qcmgr -b qcmgrbr0 -i vtnet0 -l locations=slog2,slogpages=8,verbosity=info 
+  647192 grep -E qrunc|qcmgr 
+qcmgr
+qrunc
+/system/bin/jail
+/system/bin/qcmctl
+enc0 lo0 pflog0 pfsync0 vtnet0 qcmgrbr0
+REPOSITORY   TAG   IMAGE ID       CREATED   SIZE   
+NAME   POD ID   STATE   CREATED   
+[exit status 0]
+
