@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+build/
+dist/
+*.egg-info/
+# build outputs: images, SBOMs and reports are generated, never committed
+out/
+*.oci.tar
+# QNX SDP files must never be committed (licence); compiled QNX binaries neither
+examples/*/x86_64/
+examples/*/aarch64le/
+examples/**/*.o
+/vm/work/
