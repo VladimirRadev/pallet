@@ -1,0 +1,19 @@
+# A container that fails on purpose, to show that `pallet run` reports the
+# container's exit code (and exits with it). Nothing to compile: the shell
+# comes straight from the QNX SDP with [[sdp]], and Pallet resolves its
+# libraries like any other program.
+name = "local/exit-code"
+tag = "v1"
+arch = ["x86_64", "aarch64le"]
+
+[config]
+entrypoint = ["/bin/sh", "-c"]
+cmd = ["echo \"shell pid $$ in a QNX container, exiting with status 3 on purpose\"; exit 3"]
+user = "1000:1000"
+
+[[sdp]]
+path = "bin/ksh"            # $QNX_TARGET/<arch>/bin/ksh, the QNX Korn shell
+dst = "/bin/sh"
+
+[run]
+network = "none"
