@@ -37,7 +37,7 @@ def test_round_trip_keeps_files_owners_links_and_config(tmp_path, layout_and_spe
     assert img.layout.arch == "x86_64"
     assert img.layout.elf["/proc/boot/libsocket.so.4"].soname == "libsocket.so.4"
     assert img.user == "1000:1000" and img.argv == ["/app/app", "-v"]
-    assert img.layout.env == {"A": "1"}
+    assert img.layout.env == {"LD_LIBRARY_PATH": "/proc/boot", "A": "1"}
     assert img.config["architecture"] == "amd64" and img.config["os"] == "linux"
 
 

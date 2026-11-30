@@ -192,3 +192,14 @@ def test_interpreter_link_is_not_added_below_a_linked_directory(tmp_path, sdp):
     paths = {e.path: e for e in assemble(spec, sdp, "x86_64").entries}
     assert "/usr/lib/ldqnx-64.so.2" not in paths  # /usr/lib -> /proc/boot already provides it
     assert paths["/proc/boot/ldqnx-64.so.2"].kind == "file"
+
+
+@pytest.mark.parametrize("env, want", [
+    ({}, "/proc/boot"),                                    # default, like the QNX guide's Dockerfile
+    ({"LD_LIBRARY_PATH": "/app/lib"}, "/app/lib:/proc/boot"),  # Pallet's SDP libraries must stay findable
+    ({"LD_LIBRARY_PATH": "/proc/boot:/x"}, "/proc/boot:/x"),
+])
+def test_image_sets_ld_library_path(tmp_path, sdp, env, want):
+    write_app(tmp_path)
+    spec = spec_for(tmp_path, config={"entrypoint": ["/app/app"], "user": "1000:1000", "env": env})
+    assert assemble(spec, sdp, "x86_64").env["LD_LIBRARY_PATH"] == want

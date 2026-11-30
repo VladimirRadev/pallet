@@ -15,7 +15,7 @@ import posixpath
 import re
 from dataclasses import dataclass
 
-from .build import Layout, find_library, library_dirs, resolve
+from .build import LIB_DIR, Layout, find_library, library_dirs, resolve
 from .spec import RunSpec
 
 GUIDE = "https://www.qnx.com/developers/docs/8.0/com.qnx.doc.containers.user_guide/topic/"
@@ -93,7 +93,10 @@ def check(layout: Layout, user: str, argv: list[str], run: RunSpec | None = None
         dirs = library_dirs(info, layout.env)
         for name in info.needed:
             if find_library(paths, name, dirs) is None:
-                out.append(Finding("PAL-E001", path, f"needs {name}, not found in {':'.join(dirs)}"))
+                hint = (f"; it is in {LIB_DIR}, which only the target's default library path may include: "
+                        f"set LD_LIBRARY_PATH={LIB_DIR}") if find_library(paths, name, [LIB_DIR]) else ""
+                out.append(Finding("PAL-E001", path, f"needs {name}, not found in LD_LIBRARY_PATH or "
+                                                     f"DT_RUNPATH ({':'.join(dirs) or 'both empty'}){hint}"))
     if not argv:
         out.append(Finding("PAL-E004", "/", "no entrypoint or cmd: the container has no process to start"))
     elif argv[0].startswith("/") and resolve(paths, argv[0]) is None:

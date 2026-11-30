@@ -135,8 +135,8 @@ def image_config(layout: Layout, config: ImageConfig, diff_id: str, created: str
         c["Entrypoint"] = config.entrypoint
     if config.cmd:
         c["Cmd"] = config.cmd
-    if config.env:
-        c["Env"] = [f"{k}={v}" for k, v in config.env.items()]
+    if layout.env:  # the image environment, including the LD_LIBRARY_PATH build.image_env() sets
+        c["Env"] = [f"{k}={v}" for k, v in layout.env.items()]
     if config.user:
         c["User"] = config.user
     if config.workdir:

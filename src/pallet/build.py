@@ -11,13 +11,13 @@ image. A dynamically linked QNX program therefore needs, inside the image,
   runtime linker searches.
 
 The linker searches ``LD_LIBRARY_PATH``, then the file's ``DT_RUNPATH``, then
-the system default ``_CS_LIBPATH``, which the *host* sets at boot. Its value
+the system default ``_CS_LIBPATH``, which the *host* sets at boot and which
 differs between targets (``/proc/boot:/system/lib:/system/lib/dll`` on a
-mkqnximage QEMU image), but it always starts with ``/proc/boot``. Pallet
-therefore puts every library it takes from the SDP in ``/proc/boot`` and
-links the interpreter path to it, the same layout as the base image in the
-QNX Containers user guide. That makes the image independent of the host's
-library path.
+mkqnximage QEMU image). Pallet does not rely on the host value: it puts every
+library it takes from the SDP in ``/proc/boot``, links the interpreter path
+to it, and sets ``LD_LIBRARY_PATH=/proc/boot`` in the image, the same layout
+and environment as the base image and Dockerfile in the QNX Containers user
+guide. The checks therefore search only ``LD_LIBRARY_PATH`` and ``DT_RUNPATH``.
 """
 
 from __future__ import annotations
@@ -60,10 +60,19 @@ class Layout:
         return {e.path: e for e in self.entries}
 
 
+def image_env(env: dict[str, str]) -> dict[str, str]:
+    """The image environment: LD_LIBRARY_PATH always includes /proc/boot, where Pallet puts SDP libraries."""
+    ld = env.get("LD_LIBRARY_PATH")
+    if not ld:
+        return {"LD_LIBRARY_PATH": LIB_DIR, **env}
+    return env if LIB_DIR in ld.split(":") else {**env, "LD_LIBRARY_PATH": f"{ld}:{LIB_DIR}"}
+
+
 def library_dirs(info: ElfInfo, env: dict[str, str]) -> list[str]:
-    """Directories inside the image where the runtime linker looks for ``info``'s libraries."""
+    """Directories inside the image the runtime linker searches for ``info``'s libraries, without
+    relying on the target's _CS_LIBPATH."""
     ld = [p for p in env.get("LD_LIBRARY_PATH", "").split(":") if p.startswith("/")]
-    return ld + [p for p in info.runpath if p.startswith("/")] + [LIB_DIR]
+    return ld + [p for p in info.runpath if p.startswith("/")]
 
 
 def resolve(paths: dict[str, Entry], path: str) -> Entry | None:
@@ -106,6 +115,7 @@ def assemble(spec: ImageSpec, sdp: Sdp, arch: str) -> Layout:
         raise SpecError(f"arch {arch!r} is not listed in the Palletfile (arch = {spec.arches})")
     paths: dict[str, Entry] = {}
     elf: dict[str, ElfInfo] = {}
+    env = image_env(spec.config.env)
 
     def add_file(dst: str, src: Path, origin: str, reason: str, mode, uid, gid, package=None) -> None:
         data = src.read_bytes()
@@ -155,7 +165,7 @@ def assemble(spec: ImageSpec, sdp: Sdp, arch: str) -> Layout:
                     paths[info.interpreter] = Entry(info.interpreter, "symlink", 0o777, link=rel, origin="sdp",
                                                     reason=f"interpreter of {path}")
         for name in info.needed:
-            if find_library(paths, name, library_dirs(info, spec.config.env)):
+            if find_library(paths, name, library_dirs(info, env)):
                 continue
             dst = posixpath.join(LIB_DIR, name)
             src = sdp.find_library(arch, name)
@@ -174,4 +184,4 @@ def assemble(spec: ImageSpec, sdp: Sdp, arch: str) -> Layout:
             paths[d] = Entry(d, "dir", 0o755)
             d = posixpath.dirname(d)
 
-    return Layout(arch, [paths[p] for p in sorted(paths)], elf, unresolved, dict(spec.config.env))
+    return Layout(arch, [paths[p] for p in sorted(paths)], elf, unresolved, env)

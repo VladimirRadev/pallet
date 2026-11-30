@@ -120,3 +120,12 @@ def test_symlinked_library_directory_is_followed():
     lay = Layout("x86_64", ents, {"/app/x": app, "/proc/boot/libc.so.6": lib, "/proc/boot/ldqnx-64.so.2": lib},
                  env={"LD_LIBRARY_PATH": "/usr/lib"})
     assert check(lay, "1000:1000", ["/app/x"]) == []
+
+
+def test_libraries_in_proc_boot_need_ld_library_path(tmp_path, sdp):
+    # an image (e.g. from docker save) that relies on the target's default library path
+    lay, _ = layout(tmp_path, sdp, {"app": make_elf()})
+    lay.env = {}
+    found = check(lay, "1000:1000", ["/app/app"])
+    assert {f.code for f in found} == {"PAL-E001"}
+    assert "set LD_LIBRARY_PATH=/proc/boot" in found[0].message
