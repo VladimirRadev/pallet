@@ -222,12 +222,12 @@ every QNX resource manager is built on. It runs as uid 1000 in a NONE pod, which
 real-time scheduling and IPC:
 
 ```
-pulse-jitter: uid 1000, SCHED_FIFO priority 20 (set), kernel tick 1000000 ns, ClockCycles 1860495563 Hz
+pulse-jitter: uid 1000, SCHED_FIFO priority 20 (set), kernel tick 1000000 ns, ClockCycles 1879053290 Hz
 timer pulses: 2000 periods of 1000 us received with MsgReceivePulse()
-  interval               min       2.7  p50    1001.0  p99    2071.1  max   13744.1  mean    1015.3  us
-  |interval - period|    min       0.0  p50      82.0  p99    1071.1  max   12744.1  mean     185.1  us
+  interval               min       5.9  p50     999.0  p99    2019.1  max   15700.0  mean    1037.4  us
+  |interval - period|    min       0.0  p50      42.7  p99    1019.1  max   14700.0  mean     118.1  us
 message passing: 10000 MsgSend/MsgReceive/MsgReply round trips between two threads
-  round trip             min      12.1  p50      12.7  p99      83.4  max    2404.3  mean      18.9  us
+  round trip             min      14.3  p50      41.9  p99     123.4  max    5846.5  mean      44.1  us
 ```
 
 These numbers come from QEMU without hardware acceleration (TCG emulation) on a laptop: they show that the
@@ -262,7 +262,7 @@ directly on the QNX host for comparison.
 ## Tests
 
 ```bash
-python -m pytest        # 91 tests, about 2 s, no SDP needed
+python -m pytest        # 120 tests, about 2 s, no SDP needed
 ```
 
 The tests never use QNX-owned files: `tests/elfgen.py` writes minimal valid ELF64 files with chosen interpreter,
