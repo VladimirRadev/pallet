@@ -27,6 +27,14 @@ def image_path(spec, arch: str, out: Path | None = None) -> Path:
     return (out or spec.base_dir / "out") / f"{spec.name.rsplit('/', 1)[-1]}-{arch}.oci.tar"
 
 
+def _rel(p) -> str:
+    """Path relative to the current directory when it is below it (shorter output)."""
+    try:
+        return str(Path(p).absolute().relative_to(Path.cwd()))
+    except ValueError:
+        return str(p)
+
+
 def _print_findings(prefix: str, findings) -> None:
     counts = {s: sum(f.severity == s for f in findings) for s in ("error", "warning", "info")}
     print(f"{prefix} check: {counts['error']} errors, {counts['warning']} warnings, {counts['info']} notes")
@@ -56,8 +64,8 @@ def cmd_build(args) -> int:
         info = write_image(layout, spec.config, spec.ref, image_path(spec, arch, args.out))
         sbom = info.path.with_name(info.path.name.removesuffix(".oci.tar") + ".spdx.json")
         sbom.write_text(json.dumps(make_sbom(layout, info, sdp), indent=1, sort_keys=True) + "\n")
-        print(f"{p} wrote {info.path} ({info.size} bytes), image {info.ref}, manifest {info.manifest_digest}")
-        print(f"{p} wrote {sbom}")
+        print(f"{p} wrote {_rel(info.path)} ({info.size} bytes), image {info.ref}, manifest {info.manifest_digest}")
+        print(f"{p} wrote {_rel(sbom)}")
     return status
 
 
@@ -119,7 +127,7 @@ def cmd_run(args) -> int:
         if not ref:
             raise ImageError(f"{source} carries no image name; pass --name registry/repo:tag")
         run = RunSpec(args.network or "none", mounts)
-    return run_image(_target(args), str(image), ref, run, user=args.user, timeout=args.timeout, keep=args.keep)
+    return run_image(_target(args), _rel(image), ref, run, user=args.user, timeout=args.timeout, keep=args.keep)
 
 
 def cmd_vm(args) -> int:
