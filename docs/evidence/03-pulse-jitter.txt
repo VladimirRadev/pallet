@@ -1,0 +1,73 @@
+$ make clean && make 2>&1 | grep -v "Clock skew\|in the future"
+rm -rf x86_64 aarch64le
+mkdir -p x86_64
+qcc -Vgcc_ntox86_64 -O2 -Wall -o x86_64/pulse-jitter pulse_jitter.c
+mkdir -p aarch64le
+qcc -Vgcc_ntoaarch64le -O2 -Wall -o aarch64le/pulse-jitter pulse_jitter.c
+[exit status 0]
+
+$ ntox86_64-nm -D --undefined-only x86_64/pulse-jitter | grep -E "Msg|Channel|Connect|timer_|ClockPeriod|pthread_setsched"
+                 U ChannelCreate
+                 U ClockPeriod
+                 U ConnectAttach
+                 U MsgReceive
+                 U MsgReceivePulse
+                 U MsgReply
+                 U MsgSend
+                 U pthread_setschedparam
+                 U timer_create
+                 U timer_delete
+                 U timer_settime
+[exit status 0]
+
+$ pallet build
+pallet 0.1.0: QNX SDP 8.0 at /home/vladi/qnx800 (com.qnx.qnx800 8.0.0.00141T202311271501L)
+[x86_64] 10 entries; 3 files resolved from the SDP:
+  /proc/boot/ldqnx-64.so.2         com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L interpreter of /app/pulse-jitter
+  /proc/boot/libc.so.6             com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L needed by /app/pulse-jitter
+  /proc/boot/libgcc_s.so.1         com.qnx.qnx800.target.tools.cpp 12.2.0.01008T202610011452L     needed by /app/pulse-jitter
+[x86_64] check: 0 errors, 0 warnings, 2 notes
+  info    PAL-I201 debug-info: /app/pulse-jitter: carries 1202 bytes of debug sections; strip it to shrink the image
+  info    PAL-I201 debug-info: /proc/boot/libgcc_s.so.1: carries 428693 bytes of debug sections; strip it to shrink the image
+[x86_64] wrote out/pulse-jitter-x86_64.oci.tar (727040 bytes), image local/pulse-jitter:v1, manifest sha256:e77f8ff0372e787c67069660fa88315791a9d7ec949888f7a9b2e68e11564bad
+[x86_64] wrote out/pulse-jitter-x86_64.spdx.json
+[aarch64le] 10 entries; 3 files resolved from the SDP:
+  /proc/boot/ldqnx-64.so.2         com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L interpreter of /app/pulse-jitter
+  /proc/boot/libc.so.6             com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L needed by /app/pulse-jitter
+  /proc/boot/libgcc_s.so.1         com.qnx.qnx800.target.tools.cpp 12.2.0.01008T202610011452L     needed by /app/pulse-jitter
+[aarch64le] check: 0 errors, 0 warnings, 2 notes
+  info    PAL-I201 debug-info: /app/pulse-jitter: carries 446 bytes of debug sections; strip it to shrink the image
+  info    PAL-I201 debug-info: /proc/boot/libgcc_s.so.1: carries 338081 bytes of debug sections; strip it to shrink the image
+[aarch64le] wrote out/pulse-jitter-aarch64le.oci.tar (686080 bytes), image local/pulse-jitter:v1, manifest sha256:b968c4b326309f36deef330a299c02626508a0807966fc515c810a1035df3c4c
+[aarch64le] wrote out/pulse-jitter-aarch64le.spdx.json
+[exit status 0]
+
+$ pallet run --vm ~/qnx-vm/pallet
+pallet: copy out/pulse-jitter-x86_64.oci.tar -> root@127.0.0.1:/tmp/pallet-pulse-jitter.oci.tar
+target# qcmctl image import /tmp/pallet-pulse-jitter.oci.tar -n local/pulse-jitter:v1
+sha256:daf21a1a9177109ab4ee05771158e5d86aac62e373eabaf327fd4a47450475d6
+pallet: pod pallet-pulse-jitter, network none (network_namespace 4)
+target# qcmctl pod create -I /tmp/pallet-pulse-jitter.pod.json
+4b1c07cb05fcabdf8c63360ca84ff02be212b574781ce2141714b6882f8fb20f
+target# qcmctl container create -I /tmp/pallet-pulse-jitter.ctr.json -p pallet-pulse-jitter
+a356598c454480715eb6def5a3687dceb01e4737c1c8b95b835cd2b7674f549b
+target# qcmctl container start pallet-pulse-jitter
+target# qcmctl container logs pallet-pulse-jitter
+pulse-jitter: uid 1000, SCHED_FIFO priority 20 (set), kernel tick 1000000 ns, ClockCycles 1860495563 Hz
+timer pulses: 2000 periods of 1000 us received with MsgReceivePulse()
+  interval               min       2.7  p50    1001.0  p99    2071.1  max   13744.1  mean    1015.3  us
+  |interval - period|    min       0.0  p50      82.0  p99    1071.1  max   12744.1  mean     185.1  us
+message passing: 10000 MsgSend/MsgReceive/MsgReply round trips between two threads
+  round trip             min      12.1  p50      12.7  p99      83.4  max    2404.3  mean      18.9  us
+pallet: container pallet-pulse-jitter exited with code 0
+[exit status 0]
+
+$ scp -q -P 2222 -i ~/qnx-vm/pallet/id_ed25519 -o UserKnownHostsFile=$HOME/qnx-vm/pallet/known_hosts x86_64/pulse-jitter root@127.0.0.1:/tmp/ && ssh -p 2222 -i ~/qnx-vm/pallet/id_ed25519 -o UserKnownHostsFile=$HOME/qnx-vm/pallet/known_hosts -o LogLevel=ERROR root@127.0.0.1 "/tmp/pulse-jitter 1000 2000 20 10000; rm /tmp/pulse-jitter"
+pulse-jitter: uid 0, SCHED_FIFO priority 20 (set), kernel tick 1000000 ns, ClockCycles 1860495563 Hz
+timer pulses: 2000 periods of 1000 us received with MsgReceivePulse()
+  interval               min      19.7  p50    1003.7  p99    1518.8  max    2029.8  mean    1003.1  us
+  |interval - period|    min       0.0  p50      70.2  p99     565.8  max    1029.8  mean     158.1  us
+message passing: 10000 MsgSend/MsgReceive/MsgReply round trips between two threads
+  round trip             min      12.3  p50      23.3  p99      72.9  max    1367.4  mean      28.3  us
+[exit status 0]
+
