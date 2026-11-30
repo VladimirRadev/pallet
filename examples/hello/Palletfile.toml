@@ -1,0 +1,15 @@
+# pallet build  ->  out/hello-<arch>.oci.tar (+ .spdx.json)
+name = "local/hello"
+tag = "v1"
+arch = ["x86_64", "aarch64le"]
+
+[config]
+entrypoint = ["/app/hello"]
+user = "1000:1000"          # qnxuser on a mkqnximage target; never root
+
+[[file]]
+src = "{arch}/hello"        # built by `make`
+dst = "/app/hello"
+
+[run]
+network = "none"            # no network needed: the pod gets an isolated stack
