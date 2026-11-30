@@ -1,0 +1,18 @@
+# pallet build  ->  out/pulse-jitter-<arch>.oci.tar (+ .spdx.json)
+# A real-time measurement that uses only native QNX facilities: timer pulses,
+# channels, MsgSend/MsgReceive/MsgReply, ClockCycles and the system page.
+name = "local/pulse-jitter"
+tag = "v1"
+arch = ["x86_64", "aarch64le"]
+
+[config]
+entrypoint = ["/app/pulse-jitter"]
+cmd = ["1000", "2000", "20", "10000"]   # period_us samples priority round_trips
+user = "1000:1000"                      # unprivileged: priority 20 needs no root on QNX
+
+[[file]]
+src = "{arch}/pulse-jitter"
+dst = "/app/pulse-jitter"
+
+[run]
+network = "none"                        # no network at all: an isolated pod
