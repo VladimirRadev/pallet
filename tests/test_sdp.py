@@ -59,3 +59,9 @@ def test_baseline_is_reported(sdp):
 def test_unknown_arch_is_rejected(sdp):
     with pytest.raises(SdpError, match="architecture"):
         sdp.find_library("riscv64", "libc.so.6")
+
+
+@pytest.mark.parametrize("name", ["../lib/libc.so.6", "/lib/libc.so.6", "dll/libc.so.6"])
+def test_library_names_with_a_slash_are_not_looked_up(sdp, name):
+    # DT_NEEDED values with "/" are paths, not names to search for; they must not escape the SDP lib dirs
+    assert sdp.find_library("x86_64", name) is None

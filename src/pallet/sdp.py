@@ -99,6 +99,8 @@ class Sdp:
 
     def find_library(self, arch: str, name: str) -> Path | None:
         """Return the SDP file for shared library ``name`` (a DT_NEEDED value) or None."""
+        if "/" in name:  # a path, not a name: never search with it (it could leave the SDP, e.g. ../ or /lib)
+            return None
         base = self.arch_dir(arch)
         for d in LIB_DIRS:
             p = base / d / name
