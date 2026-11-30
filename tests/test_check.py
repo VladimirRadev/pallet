@@ -106,3 +106,17 @@ def test_findings_link_to_the_qnx_guide(tmp_path, sdp):
 @pytest.mark.parametrize("user, want", [("1000:1000", (1000, 1000)), ("7", (7, None)), ("qnxuser", (None, None))])
 def test_parse_user(user, want):
     assert parse_user(user) == want
+
+
+def test_symlinked_library_directory_is_followed():
+    # reviewer's case: /usr/lib -> /proc/boot made the interpreter look missing (false PAL-E002)
+    from pallet.build import Entry, Layout
+    from pallet.elf import ElfInfo
+    app = ElfInfo("x86_64", "dyn", "/usr/lib/ldqnx-64.so.2", ("libc.so.6",), None, (), frozenset(), 0)
+    lib = ElfInfo("x86_64", "dyn", None, (), "libc.so.6", (), frozenset(), 0)
+    ents = [Entry("/app", "dir"), Entry("/app/x", "file"), Entry("/proc", "dir"), Entry("/proc/boot", "dir"),
+            Entry("/proc/boot/ldqnx-64.so.2", "file"), Entry("/proc/boot/libc.so.6", "file"),
+            Entry("/usr", "dir"), Entry("/usr/lib", "symlink", 0o777, link="/proc/boot")]
+    lay = Layout("x86_64", ents, {"/app/x": app, "/proc/boot/libc.so.6": lib, "/proc/boot/ldqnx-64.so.2": lib},
+                 env={"LD_LIBRARY_PATH": "/usr/lib"})
+    assert check(lay, "1000:1000", ["/app/x"]) == []

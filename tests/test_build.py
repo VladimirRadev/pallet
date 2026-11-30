@@ -164,3 +164,31 @@ def test_ld_library_path_counts_as_search_dir(tmp_path, sdp):
                     file=[{"src": "build/{arch}/app", "dst": "/app/app"},
                           {"src": "build/{arch}/libmine.so.1", "dst": "/app/lib/libmine.so.1"}])
     assert assemble(spec, sdp, "x86_64").unresolved == []
+
+
+@pytest.mark.parametrize("path, want", [
+    ("/usr/lib/ldqnx-64.so.2", "/proc/boot/ldqnx-64.so.2"),  # absolute link on a parent directory
+    ("/lib/libc.so.6", "/proc/boot/libc.so.6"),               # relative link on a parent directory
+    ("/lib64/libc.so.6", "/proc/boot/libc.so.6"),             # link to a link
+    ("/usr/lib/nope.so", None),
+    ("/loop/x", None),                                        # symlink loop
+    ("/proc/boot/libc.so.6/x", None),                         # a file used as a directory
+    ("/opt/implicit/f", "/opt/implicit/f"),                   # parent directories without entries
+])
+def test_resolve_follows_symlinked_directories(path, want):
+    from pallet.build import Entry, resolve
+    ents = [Entry("/proc", "dir"), Entry("/proc/boot", "dir"), Entry("/proc/boot/ldqnx-64.so.2", "file"),
+            Entry("/proc/boot/libc.so.6", "file"), Entry("/usr", "dir"),
+            Entry("/usr/lib", "symlink", link="/proc/boot"), Entry("/lib", "symlink", link="proc/boot"),
+            Entry("/lib64", "symlink", link="lib"), Entry("/loop", "symlink", link="/loop"),
+            Entry("/opt/implicit/f", "file")]
+    hit = resolve({e.path: e for e in ents}, path)
+    assert (hit.path if hit else None) == want
+
+
+def test_interpreter_link_is_not_added_below_a_linked_directory(tmp_path, sdp):
+    write_app(tmp_path)
+    spec = spec_for(tmp_path, symlink=[{"path": "/usr/lib", "target": "/proc/boot"}])
+    paths = {e.path: e for e in assemble(spec, sdp, "x86_64").entries}
+    assert "/usr/lib/ldqnx-64.so.2" not in paths  # /usr/lib -> /proc/boot already provides it
+    assert paths["/proc/boot/ldqnx-64.so.2"].kind == "file"

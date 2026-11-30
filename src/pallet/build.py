@@ -66,13 +66,29 @@ def library_dirs(info: ElfInfo, env: dict[str, str]) -> list[str]:
     return ld + [p for p in info.runpath if p.startswith("/")] + [LIB_DIR]
 
 
-def resolve(paths: dict[str, Entry], path: str, depth: int = 0) -> Entry | None:
-    """Follow symlinks inside the image; return the final entry or None if it dangles."""
-    e = paths.get(path)
-    if e is None or e.kind != "symlink" or depth > 16:
-        return None if (e is None or e.kind == "symlink") else e
-    target = e.link if e.link.startswith("/") else posixpath.join(posixpath.dirname(path), e.link)
-    return resolve(paths, posixpath.normpath(target), depth + 1)
+def resolve(paths: dict[str, Entry], path: str) -> Entry | None:
+    """The entry ``path`` names inside the image, following symlinks in every component
+    (e.g. /usr/lib -> /proc/boot); None if it is missing, dangles or loops."""
+    parts = [p for p in path.split("/") if p]
+    cur, hops = "/", 0
+    while parts:
+        nxt = posixpath.join(cur, parts[0])
+        e = paths.get(nxt)
+        if e is None and len(parts) > 1:  # parent directories may be implicit (added later, or absent in a layer)
+            cur, parts = nxt, parts[1:]
+            continue
+        if e is None or (e.kind == "file" and len(parts) > 1):
+            return None
+        if e.kind == "symlink":
+            hops += 1
+            if hops > 16:
+                return None
+            target = posixpath.normpath(posixpath.join(cur, e.link))  # absolute links restart at the image root
+            parts = [p for p in target.split("/") if p] + parts[1:]
+            cur = "/"
+            continue
+        cur, parts = e.path, parts[1:]
+    return paths.get(cur)
 
 
 def find_library(paths: dict[str, Entry], name: str, dirs: list[str]) -> str | None:
@@ -134,19 +150,19 @@ def assemble(spec: ImageSpec, sdp: Sdp, arch: str) -> Layout:
                 if base not in paths:
                     add_file(base, src, "sdp", f"interpreter of {path}", None, 0, 0, sdp.package_of(src))
                     added.append(base)
-                if info.interpreter not in paths:
+                if resolve(paths, info.interpreter) is None and info.interpreter not in paths:
                     rel = posixpath.relpath(base, posixpath.dirname(info.interpreter))
                     paths[info.interpreter] = Entry(info.interpreter, "symlink", 0o777, link=rel, origin="sdp",
                                                     reason=f"interpreter of {path}")
         for name in info.needed:
             if find_library(paths, name, library_dirs(info, spec.config.env)):
                 continue
+            dst = posixpath.join(LIB_DIR, name)
             src = sdp.find_library(arch, name)
-            if src is None:
+            if src is None or dst in paths:  # dst taken by a non-library entry: report, never re-add
                 if (path, name) not in unresolved:
                     unresolved.append((path, name))
                 continue
-            dst = posixpath.join(LIB_DIR, name)
             add_file(dst, src, "sdp", f"needed by {path}", None, 0, 0, sdp.package_of(src))
             added.append(dst)
         queue.extend(p for p in added if p in elf)
