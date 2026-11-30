@@ -45,6 +45,7 @@ class Entry:
     origin: str | None = None     # "app" (Palletfile) or "sdp" (QNX SDP)
     reason: str = ""              # why Pallet added it
     package: PackageRef | None = None  # SDP package that installed the source
+    size: int = 0
 
 
 @dataclass
@@ -101,7 +102,7 @@ def assemble(spec: ImageSpec, sdp: Sdp, arch: str) -> Layout:
             elf[dst] = info
         if mode is None:
             mode = 0o755 if info is not None else 0o644
-        paths[dst] = Entry(dst, "file", mode, uid or 0, gid or 0, src, None, origin, reason, package)
+        paths[dst] = Entry(dst, "file", mode, uid or 0, gid or 0, src, None, origin, reason, package, len(data))
 
     for i, f in enumerate(spec.files):
         rel = f.src.replace("{arch}", arch)
