@@ -204,12 +204,12 @@ qssh 'pidin -f an ar | grep -E "qrunc|qcmgr"; ls /dev/containers; qcmctl pod lis
 ```
 
 ```console
-pallet: QNX target booted (QEMU pid 21541); ssh on 127.0.0.1:2222, key /home/vladi/qnx-codelab/vm/id_ed25519
+pallet: QNX target booted (QEMU pid 43224); ssh on 127.0.0.1:2222, key /home/vladi/qnx-codelab/vm/id_ed25519
 next: pallet run --vm /home/vladi/qnx-codelab/vm
 QNX qnxpallet 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
-  315411 qrunc -l locations=slog2,slogpages=8,verbosity=info 
-  462868 qcmgr -b qcmgrbr0 -i vtnet0 -l locations=slog2,slogpages=8,verbosity=info 
-  675864 grep -E qrunc|qcmgr 
+  327699 qrunc -l locations=slog2,slogpages=8,verbosity=info 
+  516116 qcmgr -b qcmgrbr0 -i vtnet0 -l locations=slog2,slogpages=8,verbosity=info 
+  675863 grep -E qrunc|qcmgr 
 qcmgr
 qrunc
 NAME   POD ID   STATE   CREATED   
@@ -316,7 +316,7 @@ pallet 0.1.0: QNX SDP 8.0 at /home/vladi/qnx800 (com.qnx.qnx800 8.0.0.00141T2023
 [x86_64] check: 0 errors, 0 warnings, 2 notes
   info    PAL-I201 debug-info: /app/hello: carries 1202 bytes of debug sections; strip it to shrink the image
   info    PAL-I201 debug-info: /proc/boot/libgcc_s.so.1: carries 428693 bytes of debug sections; strip it to shrink the image
-[x86_64] wrote out/hello-x86_64.oci.tar (716800 bytes), image local/hello:v1, manifest sha256:fdcb81ec746cf8b1f6844b0f83ad32fbb2ae46c469c7fc478c1342708b9ddc73
+[x86_64] wrote out/hello-x86_64.oci.tar (716800 bytes), image local/hello:v1, manifest sha256:314d485dda36431b11c6472e060366ffc2ba1781b644039cbc22ad591041aa86
 [x86_64] wrote out/hello-x86_64.spdx.json
 ```
 
@@ -333,11 +333,11 @@ pallet inspect out/hello-x86_64.oci.tar
 
 ```console
 image     local/hello:v1
-manifest  sha256:fdcb81ec746cf8b1f6844b0f83ad32fbb2ae46c469c7fc478c1342708b9ddc73
+manifest  sha256:314d485dda36431b11c6472e060366ffc2ba1781b644039cbc22ad591041aa86
 arch      x86_64 (OCI amd64/linux)
 user      1000:1000
 command   /app/hello
-env       (none)
+env       LD_LIBRARY_PATH=/proc/boot
 d0755     0:0             0 /app
 -0755     0:0          9416 /app/hello  [x86_64, needs libc.so.6 libgcc_s.so.1]
 d0755     0:0             0 /proc
@@ -360,7 +360,7 @@ python -c 'import json; [print(p["name"], p["versionInfo"]) for p in json.load(o
 ```
 
 ```console
-local/hello:v1 sha256:fdcb81ec746cf8b1f6844b0f83ad32fbb2ae46c469c7fc478c1342708b9ddc73
+local/hello:v1 sha256:314d485dda36431b11c6472e060366ffc2ba1781b644039cbc22ad591041aa86
 com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L
 com.qnx.qnx800.target.tools.cpp 12.2.0.01008T202610011452L
 ```
@@ -375,12 +375,12 @@ pallet run --vm $CODELAB/vm
 ```console
 pallet: copy out/hello-x86_64.oci.tar -> root@127.0.0.1:/tmp/pallet-hello.oci.tar
 target# qcmctl image import /tmp/pallet-hello.oci.tar -n local/hello:v1
-sha256:b6ee22b0077c3a6c7fe61e3b5ee7320917e770c27a4cae6cbf756fd64267f1d7
+sha256:408517672e950beb7738284f298c87d2d4c4955f2362cda156557add33f18dd2
 pallet: pod pallet-hello, network none (network_namespace 4)
 target# qcmctl pod create -I /tmp/pallet-hello.pod.json
-ecd8b81513a6f4307050d4507fd94b75966f61fa845a7b33f21dd8a1f342e0ea
+0f3ab326de8173504dfc479a78dc7db12fe73371c0933b0a6ee9b74e8c92bda0
 target# qcmctl container create -I /tmp/pallet-hello.ctr.json -p pallet-hello
-758045c3aea6c318c1ae11e0598d5e5bcb8f97a5c5fd0d322338f181c6ddfa2c
+82ede35546c7530644d0e81cb71c0f825c8fe7e68570108844f61f495bbda88d
 target# qcmctl container start pallet-hello
 target# qcmctl container logs pallet-hello
 Hello from a QNX container!
@@ -406,9 +406,9 @@ qssh qcmctl image list
 ```
 
 ```console
-sha256:b6ee22b0077c3a6c7fe61e3b5ee7320917e770c27a4cae6cbf756fd64267f1d7
+sha256:408517672e950beb7738284f298c87d2d4c4955f2362cda156557add33f18dd2
 REPOSITORY    TAG   IMAGE ID       CREATED               SIZE     
-local/hello   v1    b6ee22b0077c   1970-01-01T00:00:00   690.00kB 
+local/hello   v1    408517672e95   1970-01-01T00:00:00   690.00kB 
 ```
 
 The image ID is the digest of the image configuration. Now a pod sandbox configuration. `network_namespace` 4 is
@@ -427,15 +427,15 @@ qssh 'qcmctl container status mycontainer; qcmctl container logs mycontainer'
 ```
 
 ```console
-da09bf41e6380c63afeae9a8e75f8908e2886e3eb3c9d086c346c7de5ac9acc8
-439abc760cc5a4bdb3e7e5f2f931613f2293fc3e3371ab4cc20188370afb0bb0
+2f28289c1c2d6e5a08f701a9e8adc04578909605cf2c95f9fee6fd1b3f7df4a0
+f79a0c16c642d2b52370fa30e26d4653f05abee443b257d3fc0b5e5c46e30c81
 FIELD         VALUE         
 Name          mycontainer
-Id            439abc760cc5a4bdb3e7e5f2f931613f2293fc3e3371ab4cc20188370afb0bb0
+Id            f79a0c16c642d2b52370fa30e26d4653f05abee443b257d3fc0b5e5c46e30c81
 State         Exited
-Created       2026-11-30 11:44:08
-Started       2026-11-30 11:44:08
-Finished      2026-11-30 11:44:08
+Created       2026-11-30 12:17:27
+Started       2026-11-30 12:17:27
+Finished      2026-11-30 12:17:27
 Exit Code     0
 Signaled      0
 Stop Signal   SIGTERM
@@ -470,17 +470,17 @@ pallet: container pallet-hello exited with code 0
 pallet: container pallet-hello exited with code 0
 FIELD        VALUE        
 Name         pallet-hello
-Pod ID       76580bf13cbb15a92760d472775960af0d3a54355c490cbc9b60675b6136f5ff
+Pod ID       be6c1e43d438096ae97aa07f04f3be5d76bb0a2caac8a4ed174796ea8b8f2589
 State        Ready
 IP Address   172.17.0.2
 Hostname     
-Created      2026-11-30 11:44:20
+Created      2026-11-30 12:17:48
 Containers   1
              ----------------------------------------------------------------
 Name         pallet-hello
-Container ID 904f9c7079a45b0d76179a540cc482b0da236897ba7879568e7c3fa855c75b4e
+Container ID e48875e7bcff1264ec3434bd22fbe96ffeabf4c9435ca7bec4c8f690c72c7aa6
 State        Exited
-enc0 lo0 pflog0 pfsync0 vtnet0 qcmgrbr0 epair2394a
+enc0 lo0 pflog0 pfsync0 vtnet0 qcmgrbr0 epair4369a
 ```
 
 The POD pod got its own address from 172.17.0.0/16 and an `epair` interface whose other end is attached to the
