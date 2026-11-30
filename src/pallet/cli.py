@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -113,7 +114,14 @@ def _target(args) -> Target:
 
 def cmd_run(args) -> int:
     source = Path(args.source)
-    mounts = dict(m.split("=", 1) for m in args.mount)
+    mounts = {}
+    for m in args.mount:
+        c, sep, h = m.partition("=")
+        if not sep or not c.startswith("/") or not h.startswith("/"):
+            raise SpecError(f"--mount {m!r} must be CONTAINER_PATH=HOST_PATH with absolute paths")
+        mounts[c] = h
+    if args.user and not re.fullmatch(r"\d+(:\d+)?", args.user):
+        raise SpecError(f"--user {args.user!r} must be a numeric UID or UID:GID, e.g. 1000:1000")
     if source.suffix == ".toml":
         spec = load_spec(source)
         arch = args.arch or spec.arches[0]

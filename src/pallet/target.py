@@ -115,6 +115,8 @@ def run_image(target: Target, image: str, ref: str, run: RunSpec, *, name: str |
     repo, tag = split_ref(ref)
     if not (_NAME_RE.fullmatch(repo) and _TAG_RE.fullmatch(tag)):
         raise TargetError(f"image name {ref!r} is not a safe registry/repository:tag name; pass --name local/app:tag")
+    if user and not re.fullmatch(r"\d+(:\d+)?", user):
+        raise TargetError(f"user {user!r} must be a numeric UID or UID:GID (qcmctl run_as_user/run_as_group)")
     base = name or "pallet-" + repo.rsplit("/", 1)[-1]
     if not _SAFE_BASE.fullmatch(base):
         raise TargetError(f"container name {base!r} is not a safe name (letters, digits, '.', '_', '-')")

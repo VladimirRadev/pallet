@@ -69,3 +69,17 @@ def test_run_uses_palletfile_settings_and_overrides(project, monkeypatch):
 def test_run_before_build_says_what_to_do(project, capsys):
     assert cli.main(["run", str(project / "Palletfile.toml")]) == 2
     assert "pallet build" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("extra, msg", [
+    (["--user", "app"], "--user"),
+    (["--user", "1000:x"], "--user"),
+    (["--mount", "foo"], "--mount"),
+    (["--mount", "dev/socket=/dev/socket"], "--mount"),
+])
+def test_bad_run_options_are_one_line_errors(project, capsys, extra, msg):
+    cli.main(["build", "-f", str(project / "Palletfile.toml"), "--sdp", str(project / "sdp")])
+    capsys.readouterr()
+    rc = cli.main(["run", str(project / "Palletfile.toml"), "--target", "root@127.0.0.1:1", *extra])
+    err = capsys.readouterr().err
+    assert rc == 2 and err.startswith("pallet: error:") and msg in err and err.count("\n") == 1
