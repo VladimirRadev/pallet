@@ -124,3 +124,13 @@ def test_not_an_image(tmp_path):
 ])
 def test_split_ref(ref, want):
     assert split_ref(ref) == want
+
+
+def test_layer_digest_is_pinned_across_python_versions(tmp_path):
+    # Python 3.11/3.12 write gzip OS byte 3, 3.13 writes 255; Pallet forces 255 so the digest never moves.
+    from pallet.build import Entry, Layout
+    from pallet.spec import ImageConfig
+    (tmp_path / "f").write_bytes(b"pallet\n")
+    lay = Layout("x86_64", [Entry("/app", "dir"), Entry("/app/f", "file", 0o644, source=tmp_path / "f", size=7)])
+    info = write_image(lay, ImageConfig(entrypoint=["/app/f"]), "local/pin:1", tmp_path / "x.tar")
+    assert info.layer_digest == "sha256:58fc61e6449bd9ea5e1290fbd5ad0d8368bb29b9bda5a53cea3f603d8a6dbe31"

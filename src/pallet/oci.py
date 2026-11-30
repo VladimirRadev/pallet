@@ -161,7 +161,9 @@ def write_image(layout: Layout, config: ImageConfig, ref: str, out: str | Path) 
     mtime = source_date_epoch()
     created = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime))
     layer = layer_tar(layout, mtime)
-    gz = gzip.compress(layer, compresslevel=9, mtime=mtime)
+    gz = bytearray(gzip.compress(layer, compresslevel=9, mtime=mtime))
+    gz[9] = 0xFF  # gzip header OS byte: 3 on Python 3.11/3.12, 255 on 3.13; fixed so digests match
+    gz = bytes(gz)
     cfg = _json(image_config(layout, config, _sha(layer), created))
     manifest = _json({"schemaVersion": 2, "mediaType": MT_MANIFEST,
                       "config": _desc(MT_CONFIG, cfg), "layers": [_desc(MT_LAYER, gz)]})
