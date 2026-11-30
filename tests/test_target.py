@@ -116,3 +116,26 @@ def test_target_parse_and_commands():
     assert "ControlMaster=auto" in t.ssh("ls") and "ControlMaster=auto" in t.scp("a", "/b")  # one shared session
     with pytest.raises(TargetError):
         Target.parse("bad target!")
+
+
+@pytest.mark.parametrize("ref, name", [
+    ("evil;touch${IFS}PWNED;x:v1", None),      # name embedded in a third-party tarball
+    ("local/hello:v1;reboot", None),            # shell syntax in the tag
+    ("local/hello:v1", "x;reboot"),             # --name style override of the container name
+    ("local/hello:v1", "-oProxyCommand=sh"),     # option injection into ssh/scp arguments
+])
+def test_hostile_names_are_rejected_before_anything_is_sent(ref, name):
+    sent = []
+    with pytest.raises(TargetError, match="not a safe"):
+        run_image(Target(), "x.tar", ref, RunSpec(), name=name,
+                  runner=lambda argv, stdin: sent.append(argv) or (0, ""), echo=lambda s: None, poll=0)
+    assert sent == []
+
+
+def test_remote_arguments_are_quoted():
+    fake = FakeTarget()
+    run(fake, name="pallet-hello")
+    import shlex
+    for cmd in fake.commands():
+        shlex.split(cmd)  # every command still parses as shell words
+    assert "qcmctl image import /tmp/pallet-hello.oci.tar -n local/hello:v1" in fake.commands()

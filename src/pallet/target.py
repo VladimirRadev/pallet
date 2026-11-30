@@ -28,11 +28,12 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .oci import split_ref
-from .spec import NETWORK_MODES, RunSpec
+from .spec import _NAME_RE, _TAG_RE, NETWORK_MODES, RunSpec
 
 # (argv, stdin) -> (exit status, stdout+stderr)
 Runner = Callable[[list[str], "str | None"], "tuple[int, str]"]
 STATE_EXITED = 2  # CRI ContainerState: CREATED=0, RUNNING=1, EXITED=2
+_SAFE_BASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 class TargetError(RuntimeError):
@@ -99,8 +100,17 @@ def run_image(target: Target, image: str, ref: str, run: RunSpec, *, name: str |
               runner: Runner = subprocess_runner, echo: Callable[[str], None] = print,
               poll: float = 1.0) -> int:
     """Import ``image`` as ``ref`` on ``target``, run it to completion and return its exit code."""
-    base = name or "pallet-" + split_ref(ref)[0].rsplit("/", 1)[-1]
+    # The name can come from a third-party tarball; it ends up in remote shell commands and in the scp
+    # destination, which OpenSSH 8.9 scp expands on the target. Validate before anything is sent.
+    repo, tag = split_ref(ref)
+    if not (_NAME_RE.fullmatch(repo) and _TAG_RE.fullmatch(tag)):
+        raise TargetError(f"image name {ref!r} is not a safe registry/repository:tag name; pass --name local/app:tag")
+    base = name or "pallet-" + repo.rsplit("/", 1)[-1]
+    if not _SAFE_BASE.fullmatch(base):
+        raise TargetError(f"container name {base!r} is not a safe name (letters, digits, '.', '_', '-')")
+    q = shlex.quote
     tmp = f"/tmp/{base}"
+    tar, pod_json, ctr_json = (q(f"{tmp}{ext}") for ext in (".oci.tar", ".pod.json", ".ctr.json"))
 
     def sh(cmd: str, stdin: str | None = None, show: bool = True, check: bool = True) -> str:
         if show:
@@ -113,10 +123,8 @@ def run_image(target: Target, image: str, ref: str, run: RunSpec, *, name: str |
         return out
 
     def cleanup() -> None:
-        q = shlex.quote
         sh(f"qcmctl container stop -T 0 {q(base)}; qcmctl container remove {q(base)}; qcmctl pod remove {q(base)}; "
-           f"qcmctl image remove {q(ref)}; rm -f {q(tmp)}.oci.tar {q(tmp)}.pod.json {q(tmp)}.ctr.json",
-           show=False, check=False)
+           f"qcmctl image remove {q(ref)}; rm -f {tar} {pod_json} {ctr_json}", show=False, check=False)
 
     code, out = runner(target.ssh("test -e /dev/containers/qcmgr"), None)
     if code == 255:  # ssh's own failure status
@@ -126,31 +134,32 @@ def run_image(target: Target, image: str, ref: str, run: RunSpec, *, name: str |
                           "start qrunc and qcmgr, or build the target with `pallet vm create`")
     cleanup()
     echo(f"pallet: copy {image} -> {target.user}@{target.host}:{tmp}.oci.tar")
+    # base is validated above, so the path needs no quoting (SFTP-mode scp would keep quotes literally)
     code, out = runner(target.scp(image, f"{tmp}.oci.tar"), None)
     if code != 0:
         raise TargetError(f"scp failed with exit status {code}: {out.strip()}")
     try:
-        sh(f"qcmctl image import {tmp}.oci.tar -n {shlex.quote(ref)}")
-        sh(f"cat > {tmp}.pod.json", json.dumps(pod_config(base, run)), show=False)
+        sh(f"qcmctl image import {tar} -n {q(ref)}")
+        sh(f"cat > {pod_json}", json.dumps(pod_config(base, run)), show=False)
         echo(f"pallet: pod {base}, network {run.network} (network_namespace {NETWORK_MODES[run.network]})")
-        sh(f"qcmctl pod create -I {tmp}.pod.json")
-        sh(f"cat > {tmp}.ctr.json", json.dumps(container_config(base, ref, run, user)), show=False)
-        sh(f"qcmctl container create -I {tmp}.ctr.json -p {shlex.quote(base)}")
-        sh(f"qcmctl container start {shlex.quote(base)}")
+        sh(f"qcmctl pod create -I {pod_json}")
+        sh(f"cat > {ctr_json}", json.dumps(container_config(base, ref, run, user)), show=False)
+        sh(f"qcmctl container create -I {ctr_json} -p {q(base)}")
+        sh(f"qcmctl container start {q(base)}")
         deadline = time.monotonic() + timeout
         while True:
-            status = json.loads(sh(f"qcmctl container status -O json {shlex.quote(base)}", show=False))["status"]
+            status = json.loads(sh(f"qcmctl container status -O json {q(base)}", show=False))["status"]
             if status["state"] == STATE_EXITED:
                 exit_code = int(status.get("exit_code", 0))
                 break
             if time.monotonic() > deadline:
                 echo(f"pallet: still running after {timeout:g} s; stopping it")
-                sh(f"qcmctl container stop {shlex.quote(base)}", check=False)
+                sh(f"qcmctl container stop {q(base)}", check=False)
                 exit_code = 124
                 break
             time.sleep(poll)
         echo(f"target# qcmctl container logs {base}")
-        echo(sh(f"qcmctl container logs {shlex.quote(base)}", show=False).strip("\n"))
+        echo(sh(f"qcmctl container logs {q(base)}", show=False).strip("\n"))
         echo(f"pallet: container {base} exited with code {exit_code}")
         return exit_code
     finally:
