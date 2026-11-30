@@ -40,7 +40,7 @@ network modes do not start at all (see [Network modes](#why-none-and-pod-pods-fa
 | Step | What happens | Code |
 | --- | --- | --- |
 | Describe | A short TOML file (`Palletfile.toml`) names your binaries, the image config and how to run it. | `src/pallet/spec.py` |
-| Resolve | Reads `PT_INTERP` and `DT_NEEDED` from every ELF file (stdlib ELF reader), finds each library in the SDP for the right CPU, follows dependencies recursively, puts them in `/proc/boot` and links `/usr/lib/ldqnx-64.so.2` to the interpreter. | `src/pallet/elf.py`, `src/pallet/sdp.py`, `src/pallet/build.py` (`assemble`) |
+| Resolve | Reads `PT_INTERP` and `DT_NEEDED` from every ELF file (stdlib ELF reader), finds each library in the SDP for the right CPU, follows dependencies recursively, puts them in `/proc/boot`, links `/usr/lib/ldqnx-64.so.2` to the interpreter and sets `LD_LIBRARY_PATH=/proc/boot`. | `src/pallet/elf.py`, `src/pallet/sdp.py`, `src/pallet/build.py` (`assemble`) |
 | Check | 11 rules taken from the QNX Containers guide; errors stop the build. | `src/pallet/check.py` |
 | Package | Writes the OCI image-layout tarball that `qcmctl image import` reads, byte-for-byte reproducible. | `src/pallet/oci.py` (`write_image`) |
 | Account | SPDX 2.3 SBOM: every file with SHA-1/SHA-256, SDP files grouped by the Software Center package and version that installed them. | `src/pallet/sbom.py` (`make_sbom`) |
@@ -54,13 +54,19 @@ network modes do not start at all (see [Network modes](#why-none-and-pod-pods-fa
 * QNX SDP 8.0 installed with the **QNX Containers** package group (`com.qnx.qnx800.target.containers.group`, tested
   with 1.0.0.00006) and `mkqnximage` (tested with 0.6.0). A free non-commercial licence from myQNX is enough.
 * `qemu-system-x86_64` (tested with QEMU 6.2) and `ssh`/`scp`.
-* Python 3.11 or newer. Pallet itself has no third-party dependencies; `pytest` is needed only for the tests.
+* Python 3.11 or newer with its `venv` module. Pallet itself has no third-party dependencies; `pytest` is needed
+  only for the tests. Check with `${PYTHON:-python3} --version`. Ubuntu 22.04 ships Python 3.10, so either install
+  a newer one from the deadsnakes PPA (`sudo add-apt-repository ppa:deadsnakes/ppa && sudo apt install python3.12
+  python3.12-venv`, then `export PYTHON=python3.12`), or, without root, use [uv](https://docs.astral.sh/uv/)
+  (`curl -LsSf https://astral.sh/uv/install.sh | sh`) and replace the second install line below with
+  `uv venv --python 3.12 .venv && uv pip install -e ".[test]"`. On Ubuntu 24.04, `sudo apt install python3-venv`
+  is enough.
 
 ### Install
 
 ```bash
 git clone https://github.com/VladimirRadev/pallet.git && cd pallet
-python3 -m venv .venv && .venv/bin/pip install -e ".[test]"
+${PYTHON:-python3} -m venv .venv && .venv/bin/pip install -e ".[test]"
 export PATH=$PWD/.venv/bin:$PATH
 source ~/qnx800/qnxsdp-env.sh          # sets QNX_TARGET, QNX_HOST and puts qcc and mkqnximage on PATH
 ```
@@ -137,10 +143,13 @@ escaping destinations (`/app/../../etc/passwd`) and invalid modes are rejected w
 **Library closure.** A container is a chroot, so the runtime linker resolves every path inside the image. It looks
 in `LD_LIBRARY_PATH`, then the file's `DT_RUNPATH`, then the system library path `_CS_LIBPATH`, which the QNX host
 sets at boot and which differs between targets (`/proc/boot:/system/lib:/system/lib/dll` on a `mkqnximage` image).
-The one directory every QNX target puts first is `/proc/boot`, so `assemble()` copies each SDP library there and
-links the `PT_INTERP` path (`/usr/lib/ldqnx-64.so.2`) to `/proc/boot/ldqnx-64.so.2`. Libraries you ship yourself win
-over the SDP. Every file records why it was added (`needed by /app/hello`, `interpreter of /app/hello`) and from
-which SDP package.
+Pallet does not rely on the host's value: `assemble()` copies each SDP library to `/proc/boot`, links the
+`PT_INTERP` path (`/usr/lib/ldqnx-64.so.2`) to `/proc/boot/ldqnx-64.so.2`, and sets `LD_LIBRARY_PATH=/proc/boot` in
+the image environment, the same layout and variable as the base image and Dockerfile in the QNX Containers guide.
+If the Palletfile sets its own `LD_LIBRARY_PATH`, `/proc/boot` is appended to it. The checks therefore search only
+`LD_LIBRARY_PATH` and `DT_RUNPATH`, and they follow symbolic links in every path component (for example
+`/usr/lib -> /proc/boot`). Libraries you ship yourself win over the SDP. Every file records why it was added
+(`needed by /app/hello`, `interpreter of /app/hello`) and from which SDP package.
 
 **Reproducible images.** All timestamps are `SOURCE_DATE_EPOCH` (default 0), owners and modes come from the
 Palletfile rather than the build machine, entries are sorted and JSON keys are sorted. Two builds give the same
@@ -155,12 +164,12 @@ hello image says, for example, that `libc.so.6` comes from `com.qnx.qnx800.targe
 
 | Rule | Severity | Finds |
 | --- | --- | --- |
-| PAL-E001 missing-library | error | A `DT_NEEDED` library is not in the image's library path. |
+| PAL-E001 missing-library | error | A `DT_NEEDED` library is not found through `LD_LIBRARY_PATH` or `DT_RUNPATH`. |
 | PAL-E002 missing-interpreter | error | The `PT_INTERP` path does not exist in the image. |
 | PAL-E003 wrong-arch | error | An ELF file for another CPU (the guide: a wrong-arch image fails to start). |
 | PAL-E004 no-entrypoint | error | No entrypoint/cmd, or the entrypoint is not in the image. |
 | PAL-E005 unreadable-by-user | error | A program or directory the container user cannot execute or enter (the guide: ownership or permissions must match the UID/GID, else the container fails to start). |
-| PAL-W101 root-user | warning | No user set, or uid 0 (Security Policies appendix; Caveats: privileged applications). |
+| PAL-W101 root-user | warning | No user set, so container creation fails without `run_as_user` (Container Configuration appendix), or uid 0 (Security Policies appendix; Caveats: privileged applications). |
 | PAL-W102 setuid-ignored | warning | setuid/setgid bits, which `qrunc` overrides (Caveats: setuid applications). |
 | PAL-W103 privileged-tool | warning | `shutdown`, `slay`, `mount`, ... or calls to `sysmgr_reboot` (Caveats: privileged applications). |
 | PAL-W104 fork-exec-network-jail | warning | Imports of `fork`/`exec*`/`daemon` in a jailed pod (Caveats: network jails). |
@@ -201,6 +210,9 @@ failure with `docs/evidence/repro-missing-jail.sh` (which starts `qcmgr` with a 
 **`examples/hello`** prints the OS, release and user it runs as. It shows the whole path from `qcc` to a running
 container in an isolated NONE pod as uid 1000.
 
+**`examples/exit-code`** fails on purpose: it packages the QNX Korn shell straight from the SDP (`[[sdp]]`, no
+compile step) and runs `exit 3`, to show that `pallet run` reports the container's exit code and exits with it.
+
 **`examples/pulse-jitter`** uses only native QNX facilities. A periodic POSIX timer delivers **pulses** to a private
 **channel**; the main thread runs at **SCHED_FIFO** priority 20 (allowed for a non-root user on QNX), receives each
 pulse with `MsgReceivePulse()` and time-stamps it with `ClockCycles()`, whose rate it reads from the **system page**
@@ -236,9 +248,11 @@ directly on the QNX host for comparison.
   * `docs/evidence/03-pulse-jitter.txt`: the native QNX calls the example imports (`ChannelCreate`, `MsgReceivePulse`,
     `MsgSend`, `ClockPeriod`, `timer_create`, ...), and its run in a container and on the host.
   * `docs/evidence/04-network-modes.txt`: the NONE/POD root cause reproduced and fixed, all three network modes.
+  * `docs/evidence/05-exit-code.txt`: a container that exits with status 3 on the target; `pallet run` reports
+    `exited with code 3` and exits with 3 itself.
 * **QNX-specific code.** `src/pallet/elf.py` (`parse_elf`: `PT_INTERP` `/usr/lib/ldqnx-64.so.2`, QNX CPU names);
   `src/pallet/sdp.py` (`Sdp.locate`, `find_library`, `package_of`: the QNX SDP 8.0 layout and Software Center
-  metadata); `src/pallet/build.py` (`assemble`: `/proc/boot` and `_CS_LIBPATH` behaviour); `src/pallet/check.py`
+  metadata); `src/pallet/build.py` (`assemble`, `image_env`: `/proc/boot`, `LD_LIBRARY_PATH` and `_CS_LIBPATH`); `src/pallet/check.py`
   (`RULES`: QNX Containers caveats); `src/pallet/target.py` (`run_image`, `pod_config`: `qcmctl` and
   `qnx.network_namespace`); `src/pallet/snippets/*.custom` (`mkqnximage` snippets: `qcmgr`, `qrunc`, `jail`,
   `if_up`, `pfctl`, `slogger2`); `src/pallet/vm.py` (`mkqnximage_command`, `qemu_command`).
@@ -269,7 +283,8 @@ that answers like `qcmctl`. CI (`.github/workflows/ci.yml`) runs them on Ubuntu 
 * Images are imported from a tarball; pushing to and pulling from a registry is not covered. Security policies
   (`secpol_type`) are not generated.
 * The image user must be numeric (`1000:1000`) for the permission check; names cannot be resolved on the host.
-* Reproducible output assumes the same zlib; another zlib version can compress the layer differently.
+* Reproducible output assumes the same zlib; another zlib version can compress the layer differently. (The gzip
+  header byte that differs between Python 3.12 and 3.13 is fixed by Pallet.)
 * SDP package licences are written as `NOASSERTION` in the SBOM.
 
 ## Licence

@@ -82,9 +82,13 @@ qemu-system-x86_64 --version | head -1
 ${PYTHON:-python3} --version
 ```
 
-Pallet needs Python 3.11 or newer (it reads TOML with the standard library). If `python3` is older, for example
-3.10 on Ubuntu 22.04, set `PYTHON` to a newer interpreter, for example `export PYTHON=python3.12`, and run the
-second command again.
+Pallet needs Python 3.11 or newer with its `venv` module (it reads TOML with the standard library). Ubuntu 22.04
+ships Python 3.10. Install a newer one from the deadsnakes PPA with `sudo add-apt-repository ppa:deadsnakes/ppa`
+and `sudo apt install python3.12 python3.12-venv`, then `export PYTHON=python3.12` and run the second command
+again. Without root, install [uv](https://docs.astral.sh/uv/) (`curl -LsSf https://astral.sh/uv/install.sh | sh`)
+and, in the next step, replace the two lines `... -m venv ...` and `... pip install ...` with
+`uv venv --python 3.12 pallet/.venv && uv pip install --python pallet/.venv -e ./pallet`. On Ubuntu 24.04,
+`sudo apt install python3-venv` is enough.
 
 ## Install Pallet
 Duration: 3:00
@@ -317,9 +321,10 @@ pallet 0.1.0: QNX SDP 8.0 at /home/vladi/qnx800 (com.qnx.qnx800 8.0.0.00141T2023
 ```
 
 Pallet read the ELF headers of `hello`, found the runtime linker and both libraries in the SDP for x86_64, and
-followed their dependencies. It put the libraries in `/proc/boot`, because every QNX system starts its default
-library path with `/proc/boot`, and it made `/usr/lib/ldqnx-64.so.2` a symbolic link to the copy there. Each line
-names the SDP package and version the file came from. The two notes say that some files carry debug sections you
+followed their dependencies. It put the libraries in `/proc/boot`, made `/usr/lib/ldqnx-64.so.2` a symbolic link to
+the copy there, and set `LD_LIBRARY_PATH=/proc/boot` in the image, as the QNX guide's Dockerfile does, so the
+libraries are found whatever default library path the target has. Each line names the SDP package and version the
+file came from. The two notes say that some files carry debug sections you
 could strip. List the image:
 
 ```bash
