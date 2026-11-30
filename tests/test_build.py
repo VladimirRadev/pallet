@@ -137,3 +137,30 @@ def test_load_spec_from_toml(tmp_path):
 def test_unknown_keys_are_reported(tmp_path):
     with pytest.raises(SpecError, match="unknown key"):
         ImageSpec.from_dict({"name": "a/b", "arch": "x86_64", "colour": "blue"}, base_dir=tmp_path)
+
+
+@pytest.mark.parametrize("over, msg", [
+    ({"arch": "riscv64"}, "not a QNX 8.0 target"),
+    ({"name": "Local/Hello"}, "not a valid image name"),
+    ({"run": {"network": "bridge"}}, "network must be one of"),
+    ({"file": [{"src": "a", "dst": "/a", "owner": "root"}]}, "owner must be"),
+    ({"file": [{"src": "a", "dst": "/a", "mode": "rwx"}]}, "mode must be"),
+])
+def test_invalid_values_are_explained(tmp_path, over, msg):
+    with pytest.raises(SpecError, match=msg):
+        spec_for(tmp_path, **over)
+
+
+def test_bad_toml_names_the_file(tmp_path):
+    (tmp_path / "Palletfile.toml").write_text("name = \n")
+    with pytest.raises(SpecError, match="Palletfile.toml"):
+        load_spec(tmp_path / "Palletfile.toml")
+
+
+def test_ld_library_path_counts_as_search_dir(tmp_path, sdp):
+    app = write_app(tmp_path, needed=("libmine.so.1",))
+    (app.parent / "libmine.so.1").write_bytes(make_elf(interpreter=None, soname="libmine.so.1", needed=()))
+    spec = spec_for(tmp_path, config={"entrypoint": ["/app/app"], "env": {"LD_LIBRARY_PATH": "/app/lib"}},
+                    file=[{"src": "build/{arch}/app", "dst": "/app/app"},
+                          {"src": "build/{arch}/libmine.so.1", "dst": "/app/lib/libmine.so.1"}])
+    assert assemble(spec, sdp, "x86_64").unresolved == []
