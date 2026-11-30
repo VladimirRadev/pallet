@@ -69,7 +69,7 @@ def test_group_permission_counts(tmp_path, sdp):
     assert check(lay, "1000:1000", ["/app/app"]) == []
 
 
-@pytest.mark.parametrize("user, message", [("", "sets no user"), ("0:0", "runs as root"), ("root", "runs as root")])
+@pytest.mark.parametrize("user, message", [("", "container creation fails"), ("0:0", "runs as root"), ("root", "runs as root")])
 def test_root_user_warnings(tmp_path, sdp, user, message):
     lay, _ = layout(tmp_path, sdp, {"app": make_elf()})
     found = check(lay, user, ["/app/app"])

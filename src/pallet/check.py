@@ -111,8 +111,9 @@ def check(layout: Layout, user: str, argv: list[str], run: RunSpec | None = None
 
     # --- documented caveats
     if uid is None and not user:
-        out.append(Finding("PAL-W101", "/", "the image sets no user: qcmctl then needs run_as_user, and a missing "
-                                            "one means root; set [config] user, e.g. \"1000:1000\""))
+        out.append(Finding("PAL-W101", "/", "the image sets no user, so container creation fails unless the "
+                                            "container configuration sets run_as_user; set [config] user, "
+                                            "e.g. \"1000:1000\""))
     elif uid == 0:
         out.append(Finding("PAL-W101", "/", "the container runs as root; QNX Containers do not stop a root "
                                             "process from affecting the host"))
