@@ -1,0 +1,65 @@
+$ cat Palletfile.toml
+# A container that fails on purpose, to show that `pallet run` reports the
+# container's exit code (and exits with it). Nothing to compile: the shell
+# comes straight from the QNX SDP with [[sdp]], and Pallet resolves its
+# libraries like any other program.
+name = "local/exit-code"
+tag = "v1"
+arch = ["x86_64", "aarch64le"]
+
+[config]
+entrypoint = ["/bin/sh", "-c"]
+cmd = ["echo \"shell pid $$ in a QNX container, exiting with status 3 on purpose\"; exit 3"]
+user = "1000:1000"
+
+[[sdp]]
+path = "bin/ksh"            # $QNX_TARGET/<arch>/bin/ksh, the QNX Korn shell
+dst = "/bin/sh"
+
+[run]
+network = "none"
+[exit status 0]
+
+$ pallet build
+pallet 0.1.0: QNX SDP 8.0 at /home/vladi/qnx800 (com.qnx.qnx800 8.0.0.00141T202311271501L)
+[x86_64] 10 entries; 4 files resolved from the SDP:
+  /bin/sh                          com.qnx.qnx800.target.utils.base.k 0.0.1.00282T202404151301L   listed in Palletfile
+  /proc/boot/ldqnx-64.so.2         com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L interpreter of /bin/sh
+  /proc/boot/libc.so.6             com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L needed by /bin/sh
+  /proc/boot/libgcc_s.so.1         com.qnx.qnx800.target.tools.cpp 12.2.0.01008T202610011452L     needed by /bin/sh
+[x86_64] check: 0 errors, 1 warnings, 1 notes
+  warning PAL-W104 fork-exec-network-jail: /bin/sh: calls execve, fork: a child made this way can lose the pod's network jail; use posix_spawn() or procmgr_daemon()
+  info    PAL-I201 debug-info: /proc/boot/libgcc_s.so.1: carries 428693 bytes of debug sections; strip it to shrink the image
+[x86_64] wrote out/exit-code-x86_64.oci.tar (860160 bytes), image local/exit-code:v1, manifest sha256:41f4e2bc2986207d114a08b480d3320e4f5873860ad88eba94cdbc455c7e09c9
+[x86_64] wrote out/exit-code-x86_64.spdx.json
+[aarch64le] 10 entries; 4 files resolved from the SDP:
+  /bin/sh                          com.qnx.qnx800.target.utils.base.k 0.0.1.00282T202404151301L   listed in Palletfile
+  /proc/boot/ldqnx-64.so.2         com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L interpreter of /bin/sh
+  /proc/boot/libc.so.6             com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L needed by /bin/sh
+  /proc/boot/libgcc_s.so.1         com.qnx.qnx800.target.tools.cpp 12.2.0.01008T202610011452L     needed by /bin/sh
+[aarch64le] check: 0 errors, 1 warnings, 1 notes
+  warning PAL-W104 fork-exec-network-jail: /bin/sh: calls execve, fork: a child made this way can lose the pod's network jail; use posix_spawn() or procmgr_daemon()
+  info    PAL-I201 debug-info: /proc/boot/libgcc_s.so.1: carries 338081 bytes of debug sections; strip it to shrink the image
+[aarch64le] wrote out/exit-code-aarch64le.oci.tar (819200 bytes), image local/exit-code:v1, manifest sha256:01768409fee593171f36cb5c20ba5abba114d456683b27d522d532a2216ac28f
+[aarch64le] wrote out/exit-code-aarch64le.spdx.json
+[exit status 0]
+
+$ pallet run --vm ~/qnx-vm/pallet
+pallet: copy out/exit-code-x86_64.oci.tar -> root@127.0.0.1:/tmp/pallet-exit-code.oci.tar
+target# qcmctl image import /tmp/pallet-exit-code.oci.tar -n local/exit-code:v1
+sha256:ca0adfbe01863a4aaff99b31daec38f4f6e10d4c827f411e2ea1892129b89fe0
+pallet: pod pallet-exit-code, network none (network_namespace 4)
+target# qcmctl pod create -I /tmp/pallet-exit-code.pod.json
+681639afae447daf7a838294d180e028bedf1a2e6b52ec53f6f12cdd0dc1cabd
+target# qcmctl container create -I /tmp/pallet-exit-code.ctr.json -p pallet-exit-code
+05fff13e9cd4d6c58ce0c6d1d990491a6fb9f333860c8f296082c4e37730b282
+target# qcmctl container start pallet-exit-code
+target# qcmctl container logs pallet-exit-code
+shell pid 1507352 in a QNX container, exiting with status 3 on purpose
+pallet: container pallet-exit-code exited with code 3
+[exit status 3]
+
+$ pallet run --vm ~/qnx-vm/pallet > /dev/null; echo "pallet run returned $?"
+pallet run returned 3
+[exit status 0]
+
