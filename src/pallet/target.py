@@ -22,6 +22,7 @@ import json
 import re
 import shlex
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass, field
 from typing import Callable
@@ -60,7 +61,11 @@ class Target:
         return cls(m.group(2), int(m.group(3) or 22), m.group(1) or "root", **kw)
 
     def _opts(self) -> list[str]:
-        opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "LogLevel=ERROR"]
+        # One ssh session per run, shared by every step (ControlMaster): opening ~10 sessions in a row
+        # to a QEMU target timed out during the banner exchange.
+        control = f"{tempfile.gettempdir()}/pallet-ssh-%C"
+        opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "LogLevel=ERROR",
+                "-o", "ControlMaster=auto", "-o", f"ControlPath={control}", "-o", "ControlPersist=60"]
         for o in self.options:
             opts += ["-o", o]
         return opts + (["-i", self.key] if self.key else [])

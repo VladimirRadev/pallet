@@ -113,5 +113,6 @@ def test_target_parse_and_commands():
     assert (t.user, t.host, t.port) == ("qnxuser", "10.0.0.5", 22)
     assert t.ssh("ls")[-2:] == ["qnxuser@10.0.0.5", "ls"] and "StrictHostKeyChecking=no" in t.ssh("ls")
     assert t.scp("a", "/b")[-1] == "qnxuser@10.0.0.5:/b"
+    assert "ControlMaster=auto" in t.ssh("ls") and "ControlMaster=auto" in t.scp("a", "/b")  # one shared session
     with pytest.raises(TargetError):
         Target.parse("bad target!")
