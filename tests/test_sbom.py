@@ -53,3 +53,12 @@ def test_sbom_is_reproducible(tmp_path):
     a, _, _ = build(tmp_path / "a")
     b, _, _ = build(tmp_path / "b")
     assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def test_packages_that_contain_files_are_not_marked_unanalysed(tmp_path):
+    # SPDX 2.3: a package with filesAnalyzed false must not have files (CONTAINS relationships to files)
+    doc, _, _ = build(tmp_path)
+    containers = {r["spdxElementId"] for r in doc["relationships"] if r["relationshipType"] == "CONTAINS"}
+    for p in doc["packages"]:
+        if p["SPDXID"] in containers:
+            assert p.get("filesAnalyzed", True) is not False, p["SPDXID"]
