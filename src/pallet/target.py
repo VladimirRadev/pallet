@@ -21,10 +21,11 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import hashlib
 import subprocess
-import tempfile
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 from .oci import split_ref
@@ -64,12 +65,21 @@ class Target:
     def _opts(self) -> list[str]:
         # One ssh session per run, shared by every step (ControlMaster): opening ~10 sessions in a row
         # to a QEMU target timed out during the banner exchange.
-        control = f"{tempfile.gettempdir()}/pallet-ssh-%C"
+        control = self._control_dir() / (hashlib.sha256((self.key or "").encode()).hexdigest()[:12] + "-%C")
         opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "LogLevel=ERROR",
                 "-o", "ControlMaster=auto", "-o", f"ControlPath={control}", "-o", "ControlPersist=60"]
         for o in self.options:
             opts += ["-o", o]
         return opts + (["-i", self.key] if self.key else [])
+
+    @staticmethod
+    def _control_dir() -> Path:
+        """~/.ssh/pallet, mode 0700: the control socket must not sit in world-writable /tmp."""
+        d = Path.home() / ".ssh" / "pallet"
+        for p in (d.parent, d):
+            p.mkdir(mode=0o700, exist_ok=True)
+        d.chmod(0o700)
+        return d
 
     def ssh(self, command: str) -> list[str]:
         return ["ssh", "-p", str(self.port), *self._opts(), f"{self.user}@{self.host}", command]

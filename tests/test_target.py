@@ -6,6 +6,11 @@ from pallet.spec import RunSpec
 from pallet.target import Target, TargetError, container_config, pod_config, run_image
 
 
+@pytest.fixture(autouse=True)
+def private_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))  # Target creates ~/.ssh/pallet; never touch the real home
+
+
 class FakeTarget:
     """Plays the QNX target: records every command and answers like qcmctl does."""
 
@@ -139,3 +144,14 @@ def test_remote_arguments_are_quoted():
     for cmd in fake.commands():
         shlex.split(cmd)  # every command still parses as shell words
     assert "qcmctl image import /tmp/pallet-hello.oci.tar -n local/hello:v1" in fake.commands()
+
+
+def test_control_socket_is_private_and_per_key(tmp_path):
+    def control(t):
+        argv = t.ssh("true")
+        return next(o.split("=", 1)[1] for o in argv if o.startswith("ControlPath="))
+    a, b = control(Target(key="/keys/a")), control(Target(key="/keys/b"))
+    assert a != b  # a master opened with one key is never reused with another
+    d = tmp_path / ".ssh" / "pallet"
+    assert a.startswith(str(d) + "/")  # not the shared /tmp
+    assert d.stat().st_mode & 0o777 == 0o700 and (tmp_path / ".ssh").stat().st_mode & 0o077 == 0
