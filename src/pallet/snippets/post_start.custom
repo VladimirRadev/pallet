@@ -1,0 +1,15 @@
+# local/snippets/post_start.custom, written by Pallet (pallet vm create)
+# Starts the QNX Containers 1.0 stack at boot, as described in the QNX
+# Containers user guide (Starting the QNX Container Runtime / Manager).
+mkdir -p /var/lib /var/run
+# POD network mode needs a bridge that exists before qcmgr starts (qcmgr -b).
+ifconfig bridge create name qcmgrbr0
+# External access for POD pods uses packet filter NAT and IP forwarding (qcmgr -i).
+pfctl -e -q
+sysctl net.inet.ip.forwarding=1 >/dev/null
+# qrunc must run before qcmgr; both log to slogger2 (read with slog2info).
+qrunc -l "locations=slog2,slogpages=8,verbosity=info" &
+waitfor /dev/containers/qrunc 10
+qcmgr -b qcmgrbr0 -i vtnet0 -l "locations=slog2,slogpages=8,verbosity=info" &
+waitfor /dev/containers/qcmgr 10
+echo "QNX Containers ready: qrunc and qcmgr are running (Pallet snippet)"

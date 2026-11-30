@@ -1,0 +1,15 @@
+# local/snippets/system_files.custom, written by Pallet (pallet vm create)
+# Adds the QNX Containers 1.0 runtime from QNX SDP 8.0 to the system partition.
+# Paths on the right are relative to the SDP target directory of the image arch.
+# The other libraries these need (libjail, libjson, libcurl, libsecpol, libqh,
+# libslog2, libsocket) are already part of the default mkqnximage image.
+[perms=0555] bin/qcmgr=usr/bin/qcmgr
+[perms=0555] bin/qrunc=usr/bin/qrunc
+[perms=0555] bin/qcmctl=usr/bin/qcmctl
+[perms=0555] lib/libqcmgr.so.1=usr/lib/libqcmgr.so.1
+[perms=0555] lib/libqrunc.so.1=usr/lib/libqrunc.so.1
+[perms=0555] lib/libcontainer.so.1=lib/libcontainer.so.1
+# qcmgr starts the network jail of NONE and POD pods with posix_spawnp("jail"),
+# so jail must be on PATH. Without it pod creation fails with
+# "Process spawn failed [No such file or directory]".
+[perms=0555] bin/jail=usr/sbin/jail
