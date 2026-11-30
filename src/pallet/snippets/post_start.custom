@@ -10,6 +10,9 @@ sysctl net.inet.ip.forwarding=1 >/dev/null
 # qrunc must run before qcmgr; both log to slogger2 (read with slog2info).
 qrunc -l "locations=slog2,slogpages=8,verbosity=info" &
 waitfor /dev/containers/qrunc 10
+# qcmgr -i reads the IPv4 address of vtnet0, which DHCP assigns a few seconds
+# into boot; without it qcmgr exits. Wait up to 30 s for the address.
+if_up -r 30 vtnet0
 qcmgr -b qcmgrbr0 -i vtnet0 -l "locations=slog2,slogpages=8,verbosity=info" &
 waitfor /dev/containers/qcmgr 10
 echo "QNX Containers ready: qrunc and qcmgr are running (Pallet snippet)"
