@@ -7,6 +7,7 @@ and runs them on a QNX target with one command.
 ```
 $ pallet build                      # Palletfile.toml -> out/hello-x86_64.oci.tar + out/hello-x86_64.spdx.json
 $ pallet run --vm ~/qnx-vm/pallet   # import, create pod, create and start container, print its output
+...                                 # (the qcmctl commands it runs on the target, see docs/evidence/02-hello.txt)
 Hello from a QNX container!
   system  QNX 8.0.0 x86pc
   user    uid=1000 gid=1000
