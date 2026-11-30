@@ -134,3 +134,42 @@ def test_layer_digest_is_pinned_across_python_versions(tmp_path):
     lay = Layout("x86_64", [Entry("/app", "dir"), Entry("/app/f", "file", 0o644, source=tmp_path / "f", size=7)])
     info = write_image(lay, ImageConfig(entrypoint=["/app/f"]), "local/pin:1", tmp_path / "x.tar")
     assert info.layer_digest == "sha256:58fc61e6449bd9ea5e1290fbd5ad0d8368bb29b9bda5a53cea3f603d8a6dbe31"
+
+
+def test_reads_docker_save_with_a_nested_platform_index(tmp_path):
+    # docker save with the containerd image store: index.json -> index (per platform + attestation) -> manifest
+    import gzip
+    import hashlib
+    from pallet.oci import MT_CONFIG, MT_INDEX, MT_LAYER, MT_MANIFEST
+    blobs = {}
+
+    def put(data):
+        d = "sha256:" + hashlib.sha256(data).hexdigest()
+        blobs[d] = data
+        return {"digest": d, "size": len(data)}
+
+    mans = [{"mediaType": MT_MANIFEST, **put(b'{"schemaVersion":2}'),  # attestation: must never be chosen
+             "platform": {"architecture": "unknown", "os": "unknown"}}]
+    for oci_arch, machine in (("arm64", "aarch64le"), ("amd64", "x86_64")):
+        layer = gzip.compress(_layer([("app", make_elf(machine))]))
+        cfg = json.dumps({"architecture": oci_arch, "os": "linux", "config": {"User": "1000"}}).encode()
+        man = json.dumps({"schemaVersion": 2, "mediaType": MT_MANIFEST, "config": {"mediaType": MT_CONFIG, **put(cfg)},
+                          "layers": [{"mediaType": MT_LAYER, **put(layer)}]}).encode()
+        mans.append({"mediaType": MT_MANIFEST, **put(man), "platform": {"architecture": oci_arch, "os": "linux"}})
+    nested = json.dumps({"schemaVersion": 2, "mediaType": MT_INDEX, "manifests": mans}).encode()
+    index = json.dumps({"schemaVersion": 2, "mediaType": MT_INDEX, "manifests": [
+        {"mediaType": MT_INDEX, **put(nested), "annotations": {"io.containerd.image.name": "docker.io/library/app:v0"}}]})
+    path = tmp_path / "containerd.tar"
+    with tarfile.open(path, "w") as tf:
+        files = {"index.json": index.encode(), "oci-layout": b'{"imageLayoutVersion":"1.0.0"}'}
+        files.update({f"blobs/sha256/{d[7:]}": b for d, b in blobs.items()})
+        for name, data in files.items():
+            ti = tarfile.TarInfo(name)
+            ti.size = len(data)
+            tf.addfile(ti, io.BytesIO(data))
+    x86 = read_image(path, arch="x86_64")
+    assert x86.ref == "docker.io/library/app:v0" and x86.layout.arch == "x86_64"
+    assert x86.layout.elf["/app"].machine == "x86_64"
+    assert read_image(path).layout.arch == "aarch64le"  # no arch asked: the first real platform
+    with pytest.raises(ImageError, match="riscv"):
+        read_image(path, arch="riscv64")

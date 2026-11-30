@@ -122,7 +122,7 @@ def cmd_run(args) -> int:
             raise SpecError(f"{image} does not exist; run 'pallet build -f {source}' first")
         run = RunSpec(args.network or spec.run.network, {**spec.run.mounts, **mounts})
     else:
-        img = read_image(source)
+        img = read_image(source, args.arch)
         image, ref = source, args.name or img.ref
         if not ref:
             raise ImageError(f"{source} carries no image name; pass --name registry/repo:tag")
@@ -169,7 +169,8 @@ def parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="import and run an image on a QNX target with qcmctl, over ssh")
     r.add_argument("source", nargs="?", default="Palletfile.toml", help="Palletfile (after build) or image tarball")
-    r.add_argument("--arch", help="which built arch to run (default: the first in the Palletfile)")
+    r.add_argument("--arch", help="which arch to run: of a Palletfile build, or of a multi-platform tarball "
+                   "(default: the first)")
     r.add_argument("--vm", help="a VM directory made by 'pallet vm create' (sets target and key)")
     r.add_argument("--target", default="root@127.0.0.1:2222", help="user@host[:port] (default %(default)s)")
     r.add_argument("--key", help="ssh private key")

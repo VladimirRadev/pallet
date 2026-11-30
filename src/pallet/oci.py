@@ -42,6 +42,7 @@ MT_INDEX = "application/vnd.oci.image.index.v1+json"
 MT_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 MT_CONFIG = "application/vnd.oci.image.config.v1+json"
 MT_LAYER = "application/vnd.oci.image.layer.v1.tar+gzip"
+MT_INDEXES = (MT_INDEX, "application/vnd.docker.distribution.manifest.list.v2+json")
 
 # QNX arch -> OCI (architecture, variant). The OS field stays "linux": the QNX
 # Containers guide builds images with `docker --platform linux/<arch>` because
@@ -196,8 +197,21 @@ def write_image(layout: Layout, config: ImageConfig, ref: str, out: str | Path) 
 
 
 # --------------------------------------------------------------------- reader
-def read_image(path: str | Path) -> Image:
-    """Read an OCI (or `docker save`) tarball, verifying every blob it uses."""
+def _pick(manifests: list[dict], arch: str | None, path) -> dict:
+    """The descriptor for ``arch`` (QNX name), or the first real platform; attestations are skipped."""
+    want = OCI_ARCH[arch][0] if arch in OCI_ARCH else arch
+    for d in manifests:
+        plat = d.get("platform", {})
+        if plat.get("architecture") == "unknown":  # docker's attestation manifests
+            continue
+        if want is None or plat.get("architecture", want) == want:
+            return d
+    raise ImageError(f"{path}: no image for {arch or 'any platform'} in the index")
+
+
+def read_image(path: str | Path, arch: str | None = None) -> Image:
+    """Read an OCI (or `docker save`) tarball, verifying every blob it uses. ``arch`` picks the
+    platform when the tarball holds several (newer `docker save` nests a per-platform index)."""
     try:
         tf = tarfile.open(path)
     except (OSError, tarfile.TarError) as e:
@@ -220,11 +234,13 @@ def read_image(path: str | Path) -> Image:
 
         ref = None
         if "index.json" in names:
-            desc = json.loads(read("index.json"))["manifests"][0]
-            if desc.get("mediaType") == MT_INDEX:  # docker save nests one more index
-                desc = json.loads(blob(desc["digest"]))["manifests"][0]
-            ann = desc.get("annotations", {})
-            ref = ann.get("io.containerd.image.name") or ann.get("org.opencontainers.image.ref.name")
+            desc = _pick(json.loads(read("index.json"))["manifests"], arch, path)
+            for _ in range(4):  # follow nested indexes; the image name sits on the outermost descriptor
+                ann = desc.get("annotations", {})
+                ref = ref or ann.get("io.containerd.image.name") or ann.get("org.opencontainers.image.ref.name")
+                if desc.get("mediaType") not in MT_INDEXES:
+                    break
+                desc = _pick(json.loads(blob(desc["digest"]))["manifests"], arch, path)
             manifest_digest = desc["digest"]
             manifest = json.loads(blob(manifest_digest))
             config = json.loads(blob(manifest["config"]["digest"]))
