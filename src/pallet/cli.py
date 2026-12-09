@@ -80,12 +80,24 @@ def cmd_check(args) -> int:
     else:
         img = read_image(path)
         findings = {img.layout.arch: check(img.layout, img.user, img.argv)}
+    status = 1 if any(has_errors(f) for f in findings.values()) else 0
+    if args.json:  # one JSON document on stdout, for CI jobs and coding agents
+        doc = {"pallet": __version__, "source": str(path), "status": status, "images": [
+            {"arch": arch, **{k: sum(x.severity == s for x in f) for k, s in
+                              (("errors", "error"), ("warnings", "warning"), ("notes", "info"))},
+             "findings": [{"code": x.code, "severity": x.severity, "rule": RULES[x.code][1], "path": x.path,
+                           "message": x.message, "doc": x.doc} for x in f]} for arch, f in findings.items()]}
+        if args.explain:
+            doc["rules"] = [{"code": c, "severity": s, "rule": n, "doc": GUIDE + p if p else ""}
+                            for c, (s, n, p) in RULES.items()]
+        print(json.dumps(doc, indent=1))
+        return status
     for arch, f in findings.items():
         _print_findings(f"[{arch}]", f)
     if args.explain:
         for code, (sev, name, page) in RULES.items():
             print(f"{code} {sev:<7} {name:<24} {GUIDE + page if page else ''}")
-    return 1 if any(has_errors(f) for f in findings.values()) else 0
+    return status
 
 
 def cmd_inspect(args) -> int:
@@ -169,6 +181,7 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("file", nargs="?", default="Palletfile.toml")
     c.add_argument("--sdp")
     c.add_argument("--explain", action="store_true", help="also list every rule and its QNX documentation page")
+    c.add_argument("--json", action="store_true", help="print the findings as one JSON document (for CI and agents)")
     c.set_defaults(func=cmd_check)
 
     i = sub.add_parser("inspect", help="show the config and files of an image tarball")

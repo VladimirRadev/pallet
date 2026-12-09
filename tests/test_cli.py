@@ -48,6 +48,19 @@ def test_check_palletfile_and_explain(project, capsys):
     assert "appendix_caveats.html" in capsys.readouterr().out
 
 
+def test_check_json_is_machine_readable(project, capsys):
+    (project / "x86_64" / "hello").write_bytes(make_elf(needed=("libnothere.so.1",)))
+    assert cli.main(["check", str(project / "Palletfile.toml"), "--sdp", str(project / "sdp"), "--json"]) == 1
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["status"] == 1 and doc["images"][0]["arch"] == "x86_64" and doc["images"][0]["errors"] == 1
+    f = doc["images"][0]["findings"][0]
+    assert (f["code"], f["severity"], f["rule"]) == ("PAL-E001", "error", "missing-library")
+    assert f["path"] == "/app/hello" and "libnothere.so.1" in f["message"] and f["doc"].startswith("https://")
+    assert cli.main(["check", str(project / "Palletfile.toml"), "--sdp", str(project / "sdp"), "--json",
+                     "--explain"]) == 1
+    assert len(json.loads(capsys.readouterr().out)["rules"]) == 11
+
+
 def test_errors_are_one_line_not_tracebacks(tmp_path, capsys):
     assert cli.main(["build", "-f", str(tmp_path / "missing.toml")]) == 2
     assert capsys.readouterr().err.startswith("pallet: error: cannot read")
