@@ -3,18 +3,23 @@ title: Run your first QNX 8.0 container on QEMU — no Docker, no root, no hardw
 summary: Build a QNX 8.0 virtual target that starts QNX Containers at boot, cross-compile a C program with qcc, package it as an OCI image straight from the SDP and run it in an isolated pod.
 categories: Getting Started, Containers
 tags: beginner
-platforms: QEMU
+platforms: QEMU, Ubuntu
 published: 2026-12-01
 featured: false
-status: draft
+status: published
 authors: Vladimir Radev
-feedback_link: https://github.com/qnx/codelabs/issues
+feedback_link: https://github.com/VladimirRadev/pallet/issues
 
 <!--
-This file is docs/codelab.md in the Pallet repository. When it is contributed to
-github.com/qnx/codelabs it is renamed to qnx-containers-qemu-pallet.md, because the id must
-match the file name. Every bash block below was run in order, on Ubuntu 22.04 (WSL2) with
-QNX SDP 8.0, and the output blocks are copied from that run.
+This file is docs/codelab.md in the Pallet repository. The rendered codelab is
+https://vladimirradev.github.io/pallet/qnx-containers-qemu-pallet/, made with claat from
+github.com/qnx/googlecodelabs-tools (the tool and template of qnx.github.io/codelabs):
+  cd docs && claat export -f html -o . codelab.md
+To contribute it to github.com/qnx/codelabs, copy it to
+markdown/qnx-containers-qemu-pallet/qnx-containers-qemu-pallet.md (the id must match the file name) together
+with img/, and point feedback_link at that repository's issues. Every bash block was run in order on Ubuntu
+22.04 (WSL2) with QNX SDP 8.0 on 30 Nov 2026, and the output blocks are copied from that run; the --json block
+was added on 9 Dec 2026 and run against the same SDP libraries and program.
 -->
 
 # Run your first QNX 8.0 container on QEMU — no Docker, no root, no hardware
@@ -40,11 +45,24 @@ target, in under an hour.
 * The three pod network modes (NONE, HOST, POD), and why NONE and POD need the `jail` utility on the target.
 * Which documented QNX Containers caveats can be caught before the image reaches a target.
 
+### How the pieces fit
+
+![Your Linux host builds the image with qcc and Pallet from the SDP; pallet run copies it over ssh to a QNX 8.0 target in QEMU, where qcmctl asks qcmgr and qrunc to start it in a pod](img/overview.png)
+
+On your host, `qcc` compiles the program and Pallet turns it into an OCI image, taking every library it needs from
+the SDP. On the QNX target, three programs from the **QNX Containers** package do the rest: `qcmctl` is the command
+line client, `qcmgr` is the container manager that creates pods and containers, and `qrunc` is the runtime that
+starts the processes. A **pod** is a sandbox with its own network setting; each container runs inside a pod.
+
 ### What you'll need
 
-* A Linux x86_64 host (tested on Ubuntu 22.04 under WSL2) with about 400 MB of free disk space.
-* **QNX SDP 8.0** with a QNX licence (the free non-commercial licence from myQNX works), installed in `~/qnx800`,
-  with the package **QNX Containers** (`com.qnx.qnx800.target.containers.group`).
+* A Linux x86_64 host (tested on Ubuntu 22.04 under WSL2) with about 4 GB of free disk space for the SDP and
+  400 MB for this codelab.
+* **QNX SDP 8.0** installed in `~/qnx800`, with the package **QNX Containers**
+  (`com.qnx.qnx800.target.containers.group`). A free non-commercial licence works: the codelab
+  [Get a Free Non-Commercial QNX 8.0 License](https://qnx.github.io/codelabs/get-non-commercial-qnx-license/)
+  shows how to get the licence and then install the SDP with the QNX Software Center. Add QNX Containers in the
+  Software Center under your SDP 8.0 installation.
 * `qemu-system-x86_64`, `git`, `ssh`, and Python 3.11 or newer.
 
 Nothing in this codelab runs as root on your host. Installing QEMU from your distribution may need `sudo` once.
@@ -538,6 +556,43 @@ bit would be ignored because `qrunc` runs every process as the container user (P
 program cannot be executed, which makes the container fail to start (PAL-E005, an error: `pallet build` refuses to
 write such an image). `pallet check --explain` lists every rule with its page in the QNX documentation.
 `pallet check` also reads images built by Docker.
+
+For a CI job or an AI coding agent, `--json` prints the same findings as one JSON document, each with the page of
+the QNX documentation it comes from. The exit status stays 1 while an error remains:
+
+```bash
+pallet check broken.toml --json | python -c 'import json,sys; [print(f["code"], f["path"], f["doc"].rsplit("/", 1)[-1]) for i in json.load(sys.stdin)["images"] for f in i["findings"] if f["severity"] != "info"]'
+```
+
+```console
+PAL-E005 /app/hello-private u_qtarget_03_create_qcontainer.html
+PAL-W102 /app/hello-suid appendix_caveats.html
+```
+
+<aside class="positive">
+The Pallet repository also has an agent skill, <code>skills/qnx-containers/SKILL.md</code>, in the format of the
+<a href="https://github.com/qnx/qnx-agent-skills">qnx-agent-skills</a> repository: copy it into that repository's
+<code>skills/</code> folder and a coding agent follows the same workflow as this codelab.
+</aside>
+
+## Troubleshooting
+Duration: 3:00
+
+| What you see | Why | What to do |
+| --- | --- | --- |
+| `pallet: error: QNX SDP not found` | The SDP environment is not loaded in this terminal. | `source ~/qnx800/qnxsdp-env.sh` |
+| `pallet: error: mkqnximage not found` | Same as above. | `source ~/qnx800/qnxsdp-env.sh` |
+| `ls` cannot find `qcmgr` (Check your host) | The QNX Containers package is not installed. | Add **QNX Containers** (`com.qnx.qnx800.target.containers.group`) in the QNX Software Center. |
+| `pip` says the package requires a different Python | Python is older than 3.11. | Install Python 3.12 or use `uv`, as in Check your host. |
+| `the VM in ... is already running` | A target from an earlier run is still up. | `pallet vm stop $CODELAB/vm`, then start it again. |
+| `cannot reach root@127.0.0.1:2222 over ssh` | The target is not running, or another program uses port 2222. | `pallet vm start $CODELAB/vm`. If the port is taken, add `--port 2223` (`pallet run --vm` follows it) and change `-p 2222` in `qssh`. |
+| `qcmgr is not running on 127.0.0.1:2222` | The target was not built with the Pallet snippets. | Build it with `pallet vm create`, or start `qrunc` and `qcmgr` as in `post_start.custom`. |
+| `Request failed '[Jail operation failed]'` from `qcmctl pod create` | `jail` is missing on the target, so NONE and POD pods cannot be created. | Add `jail` to the image (`system_files.custom` does) or use `--network host`. |
+| `PAL-E001 missing-library` | A library your program needs is in neither the image nor the SDP. | Install the SDP package that ships it, or add the file with `[[file]]`. |
+| `qcmctl image import` fails for an image you ran before | Image, pod and container names must be unique. | Remove them as in "Do the same by hand", or let `pallet run` do it (it cleans up unless `--keep`). |
+
+The target's own logs are in the QNX system logger: `qssh slog2info | tail -20` shows the last lines `qcmgr` and
+`qrunc` wrote.
 
 ## Clean up
 Duration: 1:00

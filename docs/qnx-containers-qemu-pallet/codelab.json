@@ -1,0 +1,26 @@
+{
+  "environment": "web",
+  "format": "html",
+  "prefix": "https://storage.googleapis.com",
+  "mainga": "UA-49880327-14",
+  "updated": "2026-12-09T22:13:12+02:00",
+  "id": "qnx-containers-qemu-pallet",
+  "duration": 60,
+  "title": "Run your first QNX 8.0 container on QEMU — no Docker, no root, no hardware",
+  "authors": "Vladimir Radev",
+  "summary": "Build a QNX 8.0 virtual target that starts QNX Containers at boot, cross-compile a C program with qcc, package it as an OCI image straight from the SDP and run it in an isolated pod.",
+  "source": "codelab.md",
+  "theme": "",
+  "status": [
+    "published"
+  ],
+  "category": [
+    "gettingstarted",
+    "containers"
+  ],
+  "tags": [
+    "beginner"
+  ],
+  "feedback": "https://github.com/VladimirRadev/pallet/issues",
+  "url": "qnx-containers-qemu-pallet"
+}

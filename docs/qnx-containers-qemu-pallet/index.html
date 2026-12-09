@@ -1,0 +1,546 @@
+
+<!doctype html>
+
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, minimum-scale=1.0, initial-scale=1.0, user-scalable=yes">
+  <meta name="theme-color" content="#4F7DC9">
+  <meta charset="UTF-8">
+  <title>Run your first QNX 8.0 container on QEMU — no Docker, no root, no hardware</title>
+
+  <link rel="stylesheet" href="//fonts.googleapis.com/css?family=Source+Code+Pro:400|Roboto:400,300,400italic,500,700|Roboto+Mono">
+  <link rel="stylesheet" href="//fonts.googleapis.com/icon?family=Material+Icons">
+  <link rel="stylesheet" href="../js/codelab-elements.css">
+
+  
+  <style>
+    .success {
+      color: #1e8e3e;
+    }
+    .error {
+      color: red;
+    }
+
+     
+    google-codelab #done {
+      display: none !important;
+    }
+  </style>
+
+</head>
+<body>
+
+  <google-codelab-analytics gaid="UA-49880327-14" ga4id=""></google-codelab-analytics>
+
+  <google-codelab codelab-gaid=""
+                  codelab-ga4id=""
+                  id="qnx-containers-qemu-pallet"
+                  title="Run your first QNX 8.0 container on QEMU — no Docker, no root, no hardware"
+                  environment="web"
+                  feedback-link="https://github.com/VladimirRadev/pallet/issues">
+    
+      <google-codelab-step label="Overview" duration="2">
+        <p>QNX SDP 8.0 includes <strong>QNX Containers</strong>: a container runtime (<code>qrunc</code>) and a container manager (<code>qcmgr</code>) that run OCI images on a QNX target, and a client (<code>qcmctl</code>) that imports images and starts pods and containers. The QNX user guide builds images with Docker. In this codelab you do it without Docker and without root, on a virtual QNX target, in under an hour.</p>
+<h2 is-upgraded>What you&#39;ll build</h2>
+<ul>
+<li>A QNX 8.0 x86_64 image for QEMU, made with <code>mkqnximage</code>, that starts <code>qrunc</code> and <code>qcmgr</code> at boot.</li>
+<li>A C program cross-compiled with <code>qcc</code>, packaged as an OCI image with the tool <strong>Pallet</strong>, and run in a QNX pod as an unprivileged user, first with one command and then by hand with <code>qcmctl</code>.</li>
+</ul>
+<h2 class="checklist" is-upgraded>What you&#39;ll learn</h2>
+<ul class="checklist">
+<li>What a QNX container image must contain, and why libraries go to <code>/proc/boot</code>.</li>
+<li>The <code>qcmctl</code> workflow: image import, pod, container, start, status, logs.</li>
+<li>The three pod network modes (NONE, HOST, POD), and why NONE and POD need the <code>jail</code> utility on the target.</li>
+<li>Which documented QNX Containers caveats can be caught before the image reaches a target.</li>
+</ul>
+<h2 is-upgraded>How the pieces fit</h2>
+<p class="image-container"><img alt="Your Linux host builds the image with qcc and Pallet from the SDP; pallet run copies it over ssh to a QNX 8.0 target in QEMU, where qcmctl asks qcmgr and qrunc to start it in a pod" src="img/b1379750e795c9bd.png"></p>
+<p>On your host, <code>qcc</code> compiles the program and Pallet turns it into an OCI image, taking every library it needs from the SDP. On the QNX target, three programs from the <strong>QNX Containers</strong> package do the rest: <code>qcmctl</code> is the command line client, <code>qcmgr</code> is the container manager that creates pods and containers, and <code>qrunc</code> is the runtime that starts the processes. A <strong>pod</strong> is a sandbox with its own network setting; each container runs inside a pod.</p>
+<h2 is-upgraded>What you&#39;ll need</h2>
+<ul>
+<li>A Linux x86_64 host (tested on Ubuntu 22.04 under WSL2) with about 4 GB of free disk space for the SDP and 400 MB for this codelab.</li>
+<li><strong>QNX SDP 8.0</strong> installed in <code>~/qnx800</code>, with the package <strong>QNX Containers</strong> (<code>com.qnx.qnx800.target.containers.group</code>). A free non-commercial licence works: the codelab <a href="https://qnx.github.io/codelabs/get-non-commercial-qnx-license/" target="_blank">Get a Free Non-Commercial QNX 8.0 License</a> shows how to get the licence and then install the SDP with the QNX Software Center. Add QNX Containers in the Software Center under your SDP 8.0 installation.</li>
+<li><code>qemu-system-x86_64</code>, <code>git</code>, <code>ssh</code>, and Python 3.11 or newer.</li>
+</ul>
+<p>Nothing in this codelab runs as root on your host. Installing QEMU from your distribution may need <code>sudo</code> once.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Check your host" duration="5">
+        <p>Load the SDP environment. It sets <code>QNX_HOST</code> and <code>QNX_TARGET</code> and puts <code>qcc</code> and <code>mkqnximage</code> on your <code>PATH</code>:</p>
+<pre><code language="language-bash" class="language-bash">source ~/qnx800/qnxsdp-env.sh
+which qcc mkqnximage
+ls $QNX_TARGET/x86_64/usr/bin/qcmgr $QNX_TARGET/x86_64/usr/bin/qrunc $QNX_TARGET/x86_64/usr/bin/qcmctl $QNX_TARGET/x86_64/usr/sbin/jail
+</code></pre>
+<p>The SDP script prints the variables it set, <code>which</code> finds both tools, and <code>ls</code> lists the four container programs:</p>
+<pre>QNX_HOST=/home/vladi/qnx800/host/linux/x86_64
+QNX_TARGET=/home/vladi/qnx800/target/qnx
+MAKEFLAGS=-I/home/vladi/qnx800/target/qnx/usr/include
+/home/vladi/qnx800/host/linux/x86_64/usr/bin/qcc
+/home/vladi/qnx800/host/common/bin/mkqnximage
+/home/vladi/qnx800/target/qnx/x86_64/usr/bin/qcmctl
+/home/vladi/qnx800/target/qnx/x86_64/usr/bin/qcmgr
+/home/vladi/qnx800/target/qnx/x86_64/usr/bin/qrunc
+/home/vladi/qnx800/target/qnx/x86_64/usr/sbin/jail
+</pre>
+<p>If <code>qcmgr</code> is missing, open the QNX Software Center, choose your SDP 8.0 installation, and add the package <strong>QNX Containers</strong>. Now check QEMU and Python:</p>
+<pre><code language="language-bash" class="language-bash">qemu-system-x86_64 --version | head -1
+${PYTHON:-python3} --version
+</code></pre>
+<p>Pallet needs Python 3.11 or newer with its <code>venv</code> module (it reads TOML with the standard library). Ubuntu 22.04 ships Python 3.10. Install a newer one from the deadsnakes PPA with <code>sudo add-apt-repository ppa:deadsnakes/ppa</code> and <code>sudo apt install python3.12 python3.12-venv</code>, then <code>export PYTHON=python3.12</code> and run the second command again. Without root, install <a href="https://docs.astral.sh/uv/" target="_blank">uv</a> (<code>curl -LsSf https://astral.sh/uv/install.sh | sh</code>) and, in the next step, replace the two lines <code>... -m venv ...</code> and <code>... pip install ...</code> with <code>uv venv --python 3.12 pallet/.venv && uv pip install --python pallet/.venv -e ./pallet</code>. On Ubuntu 24.04, <code>sudo apt install python3-venv</code> is enough.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Install Pallet" duration="3">
+        <p>Pallet is a small Python tool with no third-party dependencies. Everything in this codelab goes into one folder, <code>~/qnx-codelab</code>, so you can delete it at the end:</p>
+<pre><code language="language-bash" class="language-bash">export CODELAB=~/qnx-codelab
+mkdir -p $CODELAB &amp;&amp; cd $CODELAB
+git clone https://github.com/VladimirRadev/pallet.git
+${PYTHON:-python3} -m venv pallet/.venv
+pallet/.venv/bin/pip install -q -e ./pallet
+export PATH=$CODELAB/pallet/.venv/bin:$PATH
+pallet --version
+</code></pre>
+<pre>Cloning into &#39;pallet&#39;...
+done.
+pallet 0.1.0
+</pre>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Build a QNX 8.0 target that runs containers" duration="5">
+        <p><code>mkqnximage</code> (part of SDP 8.0) builds a bootable QNX image from the SDP. Its default QEMU image does not contain the container tools. You can add files and start-up commands with two <strong>snippets</strong> in the image folder:</p>
+<ul>
+<li><code>local/snippets/system_files.custom</code> lists extra files for the system partition;</li>
+<li><code>local/snippets/post_start.custom</code> holds commands that run at the end of boot.</li>
+</ul>
+<p><code>pallet vm create</code> writes both snippets, generates an ssh key for <code>root</code>, and runs <code>mkqnximage --type=qemu --arch=x86_64</code>:</p>
+<pre><code language="language-bash" class="language-bash">pallet vm create $CODELAB/vm
+cat $CODELAB/vm/local/snippets/system_files.custom
+</code></pre>
+<pre>Options changed
+... (mkqnximage generates the build files and partitions) ...
+Target type: qemu
+Architecture: x86_64
+Security: no
+Repositories:
+    
+    /home/vladi/qnx800/target/qnx
+
+Options with non-default values:
+
+
+For full list of options, run &#34;mkqnximage --options&#34;
+pallet: QNX 8.0 x86_64 image built in /home/vladi/qnx-codelab/vm; root ssh key /home/vladi/qnx-codelab/vm/id_ed25519
+next: pallet vm start /home/vladi/qnx-codelab/vm
+# local/snippets/system_files.custom, written by Pallet (pallet vm create)
+# Adds the QNX Containers 1.0 runtime from QNX SDP 8.0 to the system partition.
+# Paths on the right are relative to the SDP target directory of the image arch.
+# The other libraries these need (libjail, libjson, libcurl, libsecpol, libqh,
+# libslog2, libsocket) are already part of the default mkqnximage image.
+[perms=0555] bin/qcmgr=usr/bin/qcmgr
+[perms=0555] bin/qrunc=usr/bin/qrunc
+[perms=0555] bin/qcmctl=usr/bin/qcmctl
+[perms=0555] lib/libqcmgr.so.1=usr/lib/libqcmgr.so.1
+[perms=0555] lib/libqrunc.so.1=usr/lib/libqrunc.so.1
+[perms=0555] lib/libcontainer.so.1=lib/libcontainer.so.1
+# qcmgr starts the network jail of NONE and POD pods with posix_spawnp(&#34;jail&#34;),
+# so jail must be on PATH. Without it pod creation fails with
+# &#34;Process spawn failed [No such file or directory]&#34;.
+[perms=0555] bin/jail=usr/sbin/jail
+</pre>
+<p>Look at the last line: <code>jail</code>. For pods in the NONE and POD network modes, <code>qcmgr</code> creates a QNX <strong>network jail</strong> by starting the <code>jail</code> utility with <code>posix_spawnp()</code>, which searches <code>PATH</code>. The default image has no <code>jail</code>, and without it <code>qcmctl pod create</code> fails with <code>Jail operation failed</code> while <code>qcmgr</code> logs <code>Process spawn failed [No such file or directory]</code>. Now the start-up snippet:</p>
+<pre><code language="language-bash" class="language-bash">grep -v &#34;^#&#34; $CODELAB/vm/local/snippets/post_start.custom
+</code></pre>
+<pre>mkdir -p /var/lib /var/run
+ifconfig bridge create name qcmgrbr0
+pfctl -e -q
+sysctl net.inet.ip.forwarding=1 &gt;/dev/null
+qrunc -l &#34;locations=slog2,slogpages=8,verbosity=info&#34; &amp;
+waitfor /dev/containers/qrunc 10
+if_up -r 30 vtnet0
+qcmgr -b qcmgrbr0 -i vtnet0 -l &#34;locations=slog2,slogpages=8,verbosity=info&#34; &amp;
+waitfor /dev/containers/qcmgr 10
+echo &#34;QNX Containers ready: qrunc and qcmgr are running (Pallet snippet)&#34;
+</pre>
+<p>In order: the directories <code>qcmgr</code> and <code>qrunc</code> need; a network bridge for POD mode (<code>qcmgr -b</code>); the packet filter and IP forwarding for POD pods that talk to the outside (<code>qcmgr -i</code>); <code>qrunc</code>, which <code>qcmgr</code> connects to; a wait until <code>vtnet0</code> has its DHCP address (without the address <code>qcmgr -i vtnet0</code> exits); and <code>qcmgr</code>. Both log to the QNX system logger, which you read with <code>slog2info</code>.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Boot the target and look around" duration="5">
+        <p><code>pallet vm start</code> boots the image in QEMU in the background. It uses QEMU <strong>user-mode networking</strong>: the target&#39;s ssh server is forwarded to port 2222 on 127.0.0.1, so no tap device, bridge or root is needed. Without KVM, QEMU emulates the CPU in software; the boot still takes only a few seconds.</p>
+<pre><code language="language-bash" class="language-bash">pallet vm start $CODELAB/vm
+qssh() { ssh -p 2222 -i $CODELAB/vm/id_ed25519 -o UserKnownHostsFile=$CODELAB/vm/known_hosts -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR root@127.0.0.1 &#34;$@&#34;; }
+qssh uname -a
+qssh &#39;pidin -f an ar | grep -E &#34;qrunc|qcmgr&#34;; ls /dev/containers; qcmctl pod list&#39;
+</code></pre>
+<pre>pallet: QNX target booted (QEMU pid 43224); ssh on 127.0.0.1:2222, key /home/vladi/qnx-codelab/vm/id_ed25519
+next: pallet run --vm /home/vladi/qnx-codelab/vm
+QNX qnxpallet 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+  327699 qrunc -l locations=slog2,slogpages=8,verbosity=info 
+  516116 qcmgr -b qcmgrbr0 -i vtnet0 -l locations=slog2,slogpages=8,verbosity=info 
+  675863 grep -E qrunc|qcmgr 
+qcmgr
+qrunc
+NAME   POD ID   STATE   CREATED   
+</pre>
+<p><code>qrunc</code> and <code>qcmgr</code> run, each has registered its path under <code>/dev/containers</code> (this is how QNX resource managers appear in the path name space), and there are no pods yet. The function <code>qssh</code> is only a shortcut for the ssh command; define it again if you open a new terminal.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Write a QNX program and cross-compile it" duration="5">
+        <p>Create a small program that prints the operating system and the user it runs as:</p>
+<pre><code language="language-bash" class="language-bash">mkdir -p $CODELAB/hello &amp;&amp; cd $CODELAB/hello
+cat &gt; hello.c &lt;&lt;&#39;EOF&#39;
+#include &lt;stdio.h&gt;
+#include &lt;sys/utsname.h&gt;
+#include &lt;unistd.h&gt;
+
+int main(void)
+{
+    struct utsname u;
+
+    if (uname(&amp;u) == -1) {
+        perror(&#34;uname&#34;);
+        return 1;
+    }
+    printf(&#34;Hello from a QNX container!\n&#34;);
+    printf(&#34;  system  %s %s %s\n&#34;, u.sysname, u.release, u.machine);
+    printf(&#34;  user    uid=%d gid=%d\n&#34;, (int)getuid(), (int)getgid());
+    return 0;
+}
+EOF
+qcc -Vgcc_ntox86_64 -O2 -Wall -o hello hello.c
+ntox86_64-readelf -l hello | grep interpreter
+ntox86_64-readelf -d hello | grep NEEDED
+</code></pre>
+<p><code>qcc</code> is the QNX compiler driver; <code>-Vgcc_ntox86_64</code> selects GCC for QNX on x86_64 (use <code>-Vgcc_ntoaarch64le</code> for 64-bit ARM targets such as a Raspberry Pi 5).</p>
+<pre>      [Requesting program interpreter: /usr/lib/ldqnx-64.so.2]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+</pre>
+<p>These two facts decide what the container image needs. The program asks for the <strong>runtime linker</strong><code>/usr/lib/ldqnx-64.so.2</code> at exactly that path, and it needs <code>libc.so.6</code> and <code>libgcc_s.so.1</code>, which in turn may need other libraries. A container is a chroot: every path is resolved inside the image, so all of these files must be in the image.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Describe the image" duration="3">
+        <p>Pallet reads a short TOML file, the Palletfile:</p>
+<pre><code language="language-bash" class="language-bash">cat &gt; Palletfile.toml &lt;&lt;&#39;EOF&#39;
+name = &#34;local/hello&#34;
+tag = &#34;v1&#34;
+arch = &#34;x86_64&#34;
+
+[config]
+entrypoint = [&#34;/app/hello&#34;]
+user = &#34;1000:1000&#34;
+
+[[file]]
+src = &#34;hello&#34;
+dst = &#34;/app/hello&#34;
+
+[run]
+network = &#34;none&#34;
+EOF
+qssh grep 1000 /etc/passwd
+</code></pre>
+<pre>qnxuser:x:1000:1000:qnxuser:/data/home/qnxuser:/bin/sh
+</pre>
+<ul>
+<li><code>name</code> and <code>tag</code> become the image name for <code>qcmctl image import -n</code>.</li>
+<li><code>[config]</code> becomes the OCI image configuration. <code>user = "1000:1000"</code> is <code>qnxuser</code> on the target. The QNX guide warns that containers should not run as root: QNX Containers do not stop a root process in a container from affecting the host (for example, <code>shutdown</code> would stop the whole target).</li>
+<li><code>[[file]]</code> copies your program into the image. You do not list libraries.</li>
+<li><code>[run] network = "none"</code> gives the pod its own isolated network stack without any interface to the outside.</li>
+</ul>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Build the image" duration="5">
+        <pre><code language="language-bash" class="language-bash">pallet build
+</code></pre>
+<pre>pallet 0.1.0: QNX SDP 8.0 at /home/vladi/qnx800 (com.qnx.qnx800 8.0.0.00141T202311271501L)
+[x86_64] 10 entries; 3 files resolved from the SDP:
+  /proc/boot/ldqnx-64.so.2         com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L interpreter of /app/hello
+  /proc/boot/libc.so.6             com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L needed by /app/hello
+  /proc/boot/libgcc_s.so.1         com.qnx.qnx800.target.tools.cpp 12.2.0.01008T202610011452L     needed by /app/hello
+[x86_64] check: 0 errors, 0 warnings, 2 notes
+  info    PAL-I201 debug-info: /app/hello: carries 1202 bytes of debug sections; strip it to shrink the image
+  info    PAL-I201 debug-info: /proc/boot/libgcc_s.so.1: carries 428693 bytes of debug sections; strip it to shrink the image
+[x86_64] wrote out/hello-x86_64.oci.tar (716800 bytes), image local/hello:v1, manifest sha256:314d485dda36431b11c6472e060366ffc2ba1781b644039cbc22ad591041aa86
+[x86_64] wrote out/hello-x86_64.spdx.json
+</pre>
+<p>Pallet read the ELF headers of <code>hello</code>, found the runtime linker and both libraries in the SDP for x86_64, and followed their dependencies. It put the libraries in <code>/proc/boot</code>, made <code>/usr/lib/ldqnx-64.so.2</code> a symbolic link to the copy there, and set <code>LD_LIBRARY_PATH=/proc/boot</code> in the image, as the QNX guide&#39;s Dockerfile does, so the libraries are found whatever default library path the target has. Each line names the SDP package and version the file came from. The two notes say that some files carry debug sections you could strip. List the image:</p>
+<pre><code language="language-bash" class="language-bash">pallet inspect out/hello-x86_64.oci.tar
+</code></pre>
+<pre>image     local/hello:v1
+manifest  sha256:314d485dda36431b11c6472e060366ffc2ba1781b644039cbc22ad591041aa86
+arch      x86_64 (OCI amd64/linux)
+user      1000:1000
+command   /app/hello
+env       LD_LIBRARY_PATH=/proc/boot
+d0755     0:0             0 /app
+-0755     0:0          9416 /app/hello  [x86_64, needs libc.so.6 libgcc_s.so.1]
+d0755     0:0             0 /proc
+d0755     0:0             0 /proc/boot
+-0755     0:0        306784 /proc/boot/ldqnx-64.so.2  [x86_64]
+-0755     0:0       1044256 /proc/boot/libc.so.6  [x86_64, needs libgcc_s.so.1]
+-0755     0:0        564832 /proc/boot/libgcc_s.so.1  [x86_64, needs libc.so.6]
+d0755     0:0             0 /usr
+d0755     0:0             0 /usr/lib
+l0777     0:0             0 /usr/lib/ldqnx-64.so.2 -&gt; ../../proc/boot/ldqnx-64.so.2
+</pre>
+<p>The tarball is an OCI image layout, the format <code>docker save</code> writes and <code>qcmctl image import</code> reads. All files are owned by <code>0:0</code> inside the image although you are not root: Pallet writes the owners into the tar headers instead of calling <code>chown</code>. Every timestamp is fixed, so building again gives a byte-identical file. Next to the image, <code>out/hello-x86_64.spdx.json</code> is an SPDX bill of materials:</p>
+<pre><code language="language-bash" class="language-bash">python -c &#39;import json; [print(p[&#34;name&#34;], p[&#34;versionInfo&#34;]) for p in json.load(open(&#34;out/hello-x86_64.spdx.json&#34;))[&#34;packages&#34;]]&#39;
+</code></pre>
+<pre>local/hello:v1 sha256:314d485dda36431b11c6472e060366ffc2ba1781b644039cbc22ad591041aa86
+com.qnx.qnx800.target.microkernel.core 2.8.0.00047T202610300907L
+com.qnx.qnx800.target.tools.cpp 12.2.0.01008T202610011452L
+</pre>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Run it on QNX" duration="5">
+        <pre><code language="language-bash" class="language-bash">pallet run --vm $CODELAB/vm
+</code></pre>
+<pre>pallet: copy out/hello-x86_64.oci.tar -&gt; root@127.0.0.1:/tmp/pallet-hello.oci.tar
+target# qcmctl image import /tmp/pallet-hello.oci.tar -n local/hello:v1
+sha256:408517672e950beb7738284f298c87d2d4c4955f2362cda156557add33f18dd2
+pallet: pod pallet-hello, network none (network_namespace 4)
+target# qcmctl pod create -I /tmp/pallet-hello.pod.json
+0f3ab326de8173504dfc479a78dc7db12fe73371c0933b0a6ee9b74e8c92bda0
+target# qcmctl container create -I /tmp/pallet-hello.ctr.json -p pallet-hello
+82ede35546c7530644d0e81cb71c0f825c8fe7e68570108844f61f495bbda88d
+target# qcmctl container start pallet-hello
+target# qcmctl container logs pallet-hello
+Hello from a QNX container!
+  system  QNX 8.0.0 x86pc
+  user    uid=1000 gid=1000
+pallet: container pallet-hello exited with code 0
+</pre>
+<p>The output comes from inside the container: QNX 8.0.0, as uid 1000. The lines starting with <code>target#</code> are the <code>qcmctl</code> commands Pallet ran on the target over ssh. It created the pod and container from two small JSON files, waited until <code>qcmctl container status</code> reported the container as exited, printed the log and removed everything again.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Do the same by hand with qcmctl" duration="8">
+        <p>Pallet only automates the QNX tools. Here are the same steps by hand. Copy the image to the target and import it:</p>
+<pre><code language="language-bash" class="language-bash">scp -q -P 2222 -i $CODELAB/vm/id_ed25519 -o UserKnownHostsFile=$CODELAB/vm/known_hosts out/hello-x86_64.oci.tar root@127.0.0.1:/tmp/hello.tar
+qssh qcmctl image import /tmp/hello.tar -n local/hello:v1
+qssh qcmctl image list
+</code></pre>
+<pre>sha256:408517672e950beb7738284f298c87d2d4c4955f2362cda156557add33f18dd2
+REPOSITORY    TAG   IMAGE ID       CREATED               SIZE     
+local/hello   v1    408517672e95   1970-01-01T00:00:00   690.00kB 
+</pre>
+<p>The image ID is the digest of the image configuration. Now a pod sandbox configuration. <code>network_namespace</code> 4 is NONE, 2 is HOST and 0 is POD:</p>
+<pre><code language="language-bash" class="language-bash">qssh &#39;cat &gt; /tmp/pod.json&#39; &lt;&lt;&#39;EOF&#39;
+{&#34;config&#34;: {&#34;metadata&#34;: {&#34;name&#34;: &#34;mypod&#34;}, &#34;qnx&#34;: {&#34;network_namespace&#34;: 4}}}
+EOF
+qssh &#39;cat &gt; /tmp/ctr.json&#39; &lt;&lt;&#39;EOF&#39;
+{&#34;config&#34;: {&#34;metadata&#34;: {&#34;name&#34;: &#34;mycontainer&#34;}, &#34;image&#34;: {&#34;image&#34;: &#34;local/hello:v1&#34;}}}
+EOF
+qssh &#39;qcmctl pod create -I /tmp/pod.json &amp;&amp; qcmctl container create -I /tmp/ctr.json -p mypod &amp;&amp; qcmctl container start mycontainer&#39;
+sleep 2
+qssh &#39;qcmctl container status mycontainer; qcmctl container logs mycontainer&#39;
+</code></pre>
+<pre>2f28289c1c2d6e5a08f701a9e8adc04578909605cf2c95f9fee6fd1b3f7df4a0
+f79a0c16c642d2b52370fa30e26d4653f05abee443b257d3fc0b5e5c46e30c81
+FIELD         VALUE         
+Name          mycontainer
+Id            f79a0c16c642d2b52370fa30e26d4653f05abee443b257d3fc0b5e5c46e30c81
+State         Exited
+Created       2026-11-30 12:17:27
+Started       2026-11-30 12:17:27
+Finished      2026-11-30 12:17:27
+Exit Code     0
+Signaled      0
+Stop Signal   SIGTERM
+Hello from a QNX container!
+  system  QNX 8.0.0 x86pc
+  user    uid=1000 gid=1000
+</pre>
+<p>The container configuration names no user: <code>qcmgr</code> took <code>1000:1000</code> from the image. Clean up, because names must be unique and <code>qcmctl</code> refuses to import the same image twice:</p>
+<pre><code language="language-bash" class="language-bash">qssh &#39;qcmctl container remove mycontainer; qcmctl pod remove mypod; qcmctl image remove local/hello:v1; rm /tmp/hello.tar /tmp/pod.json /tmp/ctr.json&#39;
+</code></pre>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Try the other network modes" duration="4">
+        <p>Run the same image in a HOST pod, which shares the target&#39;s network stack, and in a POD pod, which gets its own virtual interface on the bridge. <code>--keep</code> leaves the POD pod in place so you can look at it:</p>
+<pre><code language="language-bash" class="language-bash">pallet run --vm $CODELAB/vm --network host | tail -2
+pallet run --vm $CODELAB/vm --network pod --keep | tail -2
+qssh &#39;qcmctl pod status pallet-hello; ifconfig -l&#39;
+</code></pre>
+<pre>  user    uid=1000 gid=1000
+pallet: container pallet-hello exited with code 0
+  user    uid=1000 gid=1000
+pallet: container pallet-hello exited with code 0
+FIELD        VALUE        
+Name         pallet-hello
+Pod ID       be6c1e43d438096ae97aa07f04f3be5d76bb0a2caac8a4ed174796ea8b8f2589
+State        Ready
+IP Address   172.17.0.2
+Hostname     
+Created      2026-11-30 12:17:48
+Containers   1
+             ----------------------------------------------------------------
+Name         pallet-hello
+Container ID e48875e7bcff1264ec3434bd22fbe96ffeabf4c9435ca7bec4c8f690c72c7aa6
+State        Exited
+enc0 lo0 pflog0 pfsync0 vtnet0 qcmgrbr0 epair4369a
+</pre>
+<p>The POD pod got its own address from 172.17.0.0/16 and an <code>epair</code> interface whose other end is attached to the bridge <code>qcmgrbr0</code>. Remove it:</p>
+<pre><code language="language-bash" class="language-bash">qssh &#39;qcmctl container remove pallet-hello; qcmctl pod remove pallet-hello; qcmctl image remove local/hello:v1; rm /tmp/pallet-hello.*&#39;
+</code></pre>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Let Pallet catch mistakes before the target does" duration="5">
+        <p>The QNX Containers guide lists caveats that break containers on the target. Make three of those mistakes in a copy of the Palletfile: run as root, ship a setuid program, and make the program unreadable for anyone but its owner:</p>
+<pre><code language="language-bash" class="language-bash">sed &#39;s/user = &#34;1000:1000&#34;/user = &#34;0:0&#34;/&#39; Palletfile.toml &gt; broken.toml
+cat &gt;&gt; broken.toml &lt;&lt;&#39;EOF&#39;
+
+[[file]]
+src = &#34;hello&#34;
+dst = &#34;/app/hello-suid&#34;
+mode = &#34;4755&#34;
+
+[[file]]
+src = &#34;hello&#34;
+dst = &#34;/app/hello-private&#34;
+mode = &#34;0700&#34;
+owner = &#34;1000:1000&#34;
+EOF
+pallet check broken.toml
+sed -i &#39;s/user = &#34;0:0&#34;/user = &#34;1001:1001&#34;/&#39; broken.toml
+pallet check broken.toml
+</code></pre>
+<pre>[x86_64] check: 0 errors, 2 warnings, 4 notes
+  warning PAL-W101 root-user: /: the container runs as root; QNX Containers do not stop a root process from affecting the host
+  warning PAL-W102 setuid-ignored: /app/hello-suid: setuid/setgid bit (mode 4755) is ignored: qrunc runs the process as the container user, not the file owner
+  info    PAL-I201 debug-info: /app/hello: carries 1202 bytes of debug sections; strip it to shrink the image
+  info    PAL-I201 debug-info: /app/hello-private: carries 1202 bytes of debug sections; strip it to shrink the image
+  info    PAL-I201 debug-info: /app/hello-suid: carries 1202 bytes of debug sections; strip it to shrink the image
+  info    PAL-I201 debug-info: /proc/boot/libgcc_s.so.1: carries 428693 bytes of debug sections; strip it to shrink the image
+[x86_64] check: 1 errors, 1 warnings, 4 notes
+  error   PAL-E005 unreadable-by-user: /app/hello-private: uid 1001 cannot read and execute it (mode 0700, owner 1000:1000)
+  warning PAL-W102 setuid-ignored: /app/hello-suid: setuid/setgid bit (mode 4755) is ignored: qrunc runs the process as the container user, not the file owner
+  info    PAL-I201 debug-info: /app/hello: carries 1202 bytes of debug sections; strip it to shrink the image
+  info    PAL-I201 debug-info: /app/hello-private: carries 1202 bytes of debug sections; strip it to shrink the image
+  info    PAL-I201 debug-info: /app/hello-suid: carries 1202 bytes of debug sections; strip it to shrink the image
+  info    PAL-I201 debug-info: /proc/boot/libgcc_s.so.1: carries 428693 bytes of debug sections; strip it to shrink the image
+</pre>
+<p>As root nothing is unreadable, but the container would run with full rights on the host (PAL-W101), and the setuid bit would be ignored because <code>qrunc</code> runs every process as the container user (PAL-W102). As uid 1001 the private program cannot be executed, which makes the container fail to start (PAL-E005, an error: <code>pallet build</code> refuses to write such an image). <code>pallet check --explain</code> lists every rule with its page in the QNX documentation. <code>pallet check</code> also reads images built by Docker.</p>
+<p>For a CI job or an AI coding agent, <code>--json</code> prints the same findings as one JSON document, each with the page of the QNX documentation it comes from. The exit status stays 1 while an error remains:</p>
+<pre><code language="language-bash" class="language-bash">pallet check broken.toml --json | python -c &#39;import json,sys; [print(f[&#34;code&#34;], f[&#34;path&#34;], f[&#34;doc&#34;].rsplit(&#34;/&#34;, 1)[-1]) for i in json.load(sys.stdin)[&#34;images&#34;] for f in i[&#34;findings&#34;] if f[&#34;severity&#34;] != &#34;info&#34;]&#39;
+</code></pre>
+<pre>PAL-E005 /app/hello-private u_qtarget_03_create_qcontainer.html
+PAL-W102 /app/hello-suid appendix_caveats.html
+</pre>
+<aside class="special"><p> The Pallet repository also has an agent skill, <code>skills/qnx-containers/SKILL.md</code>, in the format of the <a href="https://github.com/qnx/qnx-agent-skills" target="_blank">qnx-agent-skills</a> repository: copy it into that repository&#39;s <code>skills/</code> folder and a coding agent follows the same workflow as this codelab. </p>
+</aside>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Troubleshooting" duration="3">
+        <table>
+<tr><td colspan="1" rowspan="1"><p>What you see</p>
+</td><td colspan="1" rowspan="1"><p>Why</p>
+</td><td colspan="1" rowspan="1"><p>What to do</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>pallet: error: QNX SDP not found</code></p>
+</td><td colspan="1" rowspan="1"><p>The SDP environment is not loaded in this terminal.</p>
+</td><td colspan="1" rowspan="1"><p><code>source ~/qnx800/qnxsdp-env.sh</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>pallet: error: mkqnximage not found</code></p>
+</td><td colspan="1" rowspan="1"><p>Same as above.</p>
+</td><td colspan="1" rowspan="1"><p><code>source ~/qnx800/qnxsdp-env.sh</code></p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>ls</code> cannot find <code>qcmgr</code> (Check your host)</p>
+</td><td colspan="1" rowspan="1"><p>The QNX Containers package is not installed.</p>
+</td><td colspan="1" rowspan="1"><p>Add <strong>QNX Containers</strong> (<code>com.qnx.qnx800.target.containers.group</code>) in the QNX Software Center.</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>pip</code> says the package requires a different Python</p>
+</td><td colspan="1" rowspan="1"><p>Python is older than 3.11.</p>
+</td><td colspan="1" rowspan="1"><p>Install Python 3.12 or use <code>uv</code>, as in Check your host.</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>the VM in ... is already running</code></p>
+</td><td colspan="1" rowspan="1"><p>A target from an earlier run is still up.</p>
+</td><td colspan="1" rowspan="1"><p><code>pallet vm stop $CODELAB/vm</code>, then start it again.</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>cannot reach root@127.0.0.1:2222 over ssh</code></p>
+</td><td colspan="1" rowspan="1"><p>The target is not running, or another program uses port 2222.</p>
+</td><td colspan="1" rowspan="1"><p><code>pallet vm start $CODELAB/vm</code>. If the port is taken, add <code>--port 2223</code> (<code>pallet run --vm</code> follows it) and change <code>-p 2222</code> in <code>qssh</code>.</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>qcmgr is not running on 127.0.0.1:2222</code></p>
+</td><td colspan="1" rowspan="1"><p>The target was not built with the Pallet snippets.</p>
+</td><td colspan="1" rowspan="1"><p>Build it with <code>pallet vm create</code>, or start <code>qrunc</code> and <code>qcmgr</code> as in <code>post_start.custom</code>.</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>Request failed '[Jail operation failed]'</code> from <code>qcmctl pod create</code></p>
+</td><td colspan="1" rowspan="1"><p><code>jail</code> is missing on the target, so NONE and POD pods cannot be created.</p>
+</td><td colspan="1" rowspan="1"><p>Add <code>jail</code> to the image (<code>system_files.custom</code> does) or use <code>--network host</code>.</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>PAL-E001 missing-library</code></p>
+</td><td colspan="1" rowspan="1"><p>A library your program needs is in neither the image nor the SDP.</p>
+</td><td colspan="1" rowspan="1"><p>Install the SDP package that ships it, or add the file with <code>[[file]]</code>.</p>
+</td></tr>
+<tr><td colspan="1" rowspan="1"><p><code>qcmctl image import</code> fails for an image you ran before</p>
+</td><td colspan="1" rowspan="1"><p>Image, pod and container names must be unique.</p>
+</td><td colspan="1" rowspan="1"><p>Remove them as in &#34;Do the same by hand&#34;, or let <code>pallet run</code> do it (it cleans up unless <code>--keep</code>).</p>
+</td></tr>
+</table>
+<p>The target&#39;s own logs are in the QNX system logger: <code>qssh slog2info | tail -20</code> shows the last lines <code>qcmgr</code> and <code>qrunc</code> wrote.</p>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="Clean up" duration="1">
+        <p>Stop the virtual target and delete everything this codelab created:</p>
+<pre><code language="language-bash" class="language-bash">pallet vm stop $CODELAB/vm
+cd ~ &amp;&amp; rm -rf $CODELAB
+</code></pre>
+
+
+      </google-codelab-step>
+    
+      <google-codelab-step label="What&#39;s next" duration="1">
+        <ul>
+<li>Build for a Raspberry Pi 5 or another 64-bit ARM QNX target: compile with <code>qcc -Vgcc_ntoaarch64le</code>, set <code>arch = ["x86_64", "aarch64le"]</code> and <code>src = "{arch}/hello"</code>, and use <code>pallet run --target root@<pi>:22 --key <key></code> on a target that runs <code>qcmgr</code>.</li>
+<li>Look at <code>examples/pulse-jitter</code> in the Pallet repository: a container that measures timer-pulse jitter and <code>MsgSend()</code> round trips with native QNX channels and pulses at real-time priority.</li>
+<li>Read the <a href="https://www.qnx.com/developers/docs/8.0/com.qnx.doc.containers.user_guide/topic/about.html" target="_blank">QNX Containers user guide</a>, in particular the appendices on container configuration, networking and caveats.</li>
+</ul>
+
+
+      </google-codelab-step>
+    
+  </google-codelab>
+
+  <script src="../js/native-shim.js"></script>
+  <script src="../js/custom-elements.min.js"></script>
+  <script src="../js/prettify.js"></script>
+  <script src="../js/codelab-elements.js"></script>
+  <script src="//support.google.com/inapp/api.js"></script>
+
+  <script>
+    
+    navigation.addEventListener("navigate", (event) => {
+    const url = new URL(event.destination.url);
+
+    if (url.pathname == "/") {
+      window.location.href = "https://qnx.github.io/codelabs/";
+    }
+  });
+  </script>
+
+</body>
+</html>
