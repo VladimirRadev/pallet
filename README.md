@@ -1,5 +1,14 @@
 # Pallet
 
+[![CI](https://github.com/VladimirRadev/pallet/actions/workflows/ci.yml/badge.svg)](https://github.com/VladimirRadev/pallet/actions/workflows/ci.yml)
+![QNX SDP 8.0](https://img.shields.io/badge/QNX%20SDP-8.0-0b5cad)
+![Python 3.11+, stdlib only](https://img.shields.io/badge/python-3.11%2B%20stdlib%20only-3776ab)
+[![MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
+
+**[Codelab](https://vladimirradev.github.io/pallet/qnx-containers-qemu-pallet/)** (step by step, about 60 min) ·
+**[Demo video](https://youtu.be/mtzzSi7l_R8)** · **[Evidence transcripts](docs/evidence/)** ·
+**[Agent skill](skills/qnx-containers/SKILL.md)** · [Devpost](https://devpost.com/software/pallet)
+
 Pallet builds QNX 8.0 container images straight from the QNX SDP, without Docker and without root, checks them
 against the documented QNX Containers caveats, writes an SPDX bill of materials with the exact SDP package versions,
 and runs them on a QNX target with one command.
@@ -17,6 +26,20 @@ Category: **Developer Tooling & Host Tools**. QNX version: **QNX SDP 8.0** (QNX 
 Target: **QEMU x86_64**, built with `mkqnximage` from SDP 8.0. Toolchain: **qcc** from SDP 8.0 (GCC 12.2.0,
 `qcc -Vgcc_ntox86_64` and `qcc -Vgcc_ntoaarch64le`). Host: Linux (tested on Ubuntu 22.04 under WSL2), Python 3.11 or
 newer, standard library only.
+
+![Your Linux host builds the image with qcc and Pallet from the SDP; pallet run copies it over ssh to a QNX 8.0 target in QEMU, where qcmctl asks qcmgr and qrunc to start it in a pod](docs/img/overview.png)
+
+## Where to look (for judges)
+
+| Question | Where the answer is |
+| --- | --- |
+| Does it really run on QNX? | Five unedited transcripts from a QNX 8.0 target in [`docs/evidence/`](docs/evidence/), one per claim (list in [Evidence of QNX use](#evidence-of-qnx-use)). |
+| What is QNX-specific? | ELF interpreter `ldqnx-64.so.2` and `/proc/boot` layout, SDP 8.0 package metadata, `qcmctl` and `qnx.network_namespace`, `mkqnximage` snippets; files listed in [Evidence of QNX use](#evidence-of-qnx-use). |
+| Something hard that was solved? | NONE and POD pods fail on a fresh `mkqnximage` target; the root cause (`qcmgr` spawns `jail`, which is missing) and the fix: [Why NONE and POD pods failed](#why-none-and-pod-pods-failed-and-the-fix). |
+| Does QNX real time survive the container? | [`examples/pulse-jitter`](examples/pulse-jitter/): timer pulses, `MsgSend` round trips and `SCHED_FIFO` as uid 1000 in a NONE pod. |
+| Can I try it myself? | The [codelab](https://vladimirradev.github.io/pallet/qnx-containers-qemu-pallet/): from an installed SDP to a running container, every step with its real output. |
+| Is it tested? | 121 unit tests in CI on Python 3.11 and 3.13; no SDP needed ([Tests](#tests)). |
+| What does it not do? | [Known limits](#known-limits). |
 
 ## The problem
 
@@ -133,7 +156,7 @@ escaping destinations (`/app/../../etc/passwd`) and invalid modes are rejected w
 | Command | Purpose |
 | --- | --- |
 | `pallet build [-f Palletfile.toml] [--arch A] [--out DIR] [--sdp PATH]` | Resolve, check, write image and SBOM per CPU. Exit status 1 if a check error would stop the container from starting. |
-| `pallet check [Palletfile.toml or image.tar] [--explain]` | Lint a Palletfile, or any QNX OCI tarball, including one made by `docker save`. `--explain` lists the rules and their QNX documentation pages. |
+| `pallet check [Palletfile.toml or image.tar] [--explain] [--json]` | Lint a Palletfile, or any QNX OCI tarball, including one made by `docker save`. `--explain` lists the rules and their QNX documentation pages; `--json` prints the findings as one JSON document for CI jobs and coding agents. Exit status 1 while an error remains. |
 | `pallet inspect image.tar` | Show image name, digest, CPU, user, command and every file with mode, owner, size and ELF dependencies. Blob digests are verified. |
 | `pallet run [Palletfile.toml or image.tar] [--vm DIR or --target user@host:port --key KEY] [--network none,host,pod] [--mount C=H] [--user UID:GID] [--timeout S] [--keep]` | Run on a QNX target and return the container's exit code. |
 | `pallet vm create DIR`, `pallet vm start DIR [--port P]`, `pallet vm stop DIR` | The QEMU x86_64 target with the container stack. |
@@ -234,6 +257,39 @@ These numbers come from QEMU without hardware acceleration (TCG emulation) on a 
 mechanisms work inside a container, not what QNX achieves on real hardware. The same transcript also runs the binary
 directly on the QNX host for comparison.
 
+## For AI coding agents
+
+* `pallet check --json` gives an agent (or a CI job) every finding with its code, severity, file path, message and
+  the QNX documentation page it comes from; the exit status says whether an error remains:
+
+  ```console
+  $ pallet check examples/exit-code/out/exit-code-x86_64.oci.tar --json
+  {
+   "pallet": "0.1.0",
+   "source": "examples/exit-code/out/exit-code-x86_64.oci.tar",
+   "status": 0,
+   "images": [
+    {
+     "arch": "x86_64",
+     "errors": 0,
+     "warnings": 1,
+     "notes": 1,
+     "findings": [
+      {
+       "code": "PAL-W104",
+       "severity": "warning",
+       "rule": "fork-exec-network-jail",
+       "path": "/bin/sh",
+       "message": "calls execve, fork: a child made this way can lose the pod's network jail; use posix_spawn() or procmgr_daemon()",
+       "doc": "https://www.qnx.com/developers/docs/8.0/com.qnx.doc.containers.user_guide/topic/appendix_caveats.html"
+      },
+      ...
+  ```
+* [`skills/qnx-containers/SKILL.md`](skills/qnx-containers/SKILL.md) is an agent skill in the format of
+  [qnx/qnx-agent-skills](https://github.com/qnx/qnx-agent-skills): the workflow (qcc, Palletfile, `check --json`,
+  `build`, `run`), how to fix each `PAL-` code, and the proven facts about QNX Containers on a QEMU target, each with
+  the command that re-checks it. Copy the folder into that repository's `skills/` and an agent follows it.
+
 ## Evidence of QNX use
 
 * **Runs on QNX 8.0.** Unedited terminal transcripts, recorded with `docs/evidence/record.sh` (each command after
@@ -262,7 +318,7 @@ directly on the QNX host for comparison.
 ## Tests
 
 ```bash
-python -m pytest        # 120 tests, about 2 s, no SDP needed
+python -m pytest        # 121 tests, about 2 s, no SDP needed
 ```
 
 The tests never use QNX-owned files: `tests/elfgen.py` writes minimal valid ELF64 files with chosen interpreter,
