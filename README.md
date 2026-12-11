@@ -6,7 +6,7 @@
 [![MIT](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 
 **[Codelab](https://vladimirradev.github.io/pallet/qnx-containers-qemu-pallet/)** (step by step, about 60 min) ·
-**[Demo video](https://youtu.be/mtzzSi7l_R8)** · **[Evidence transcripts](docs/evidence/)** ·
+**[Demo video](https://youtu.be/d83KtHA584g)** · **[Evidence transcripts](docs/evidence/)** ·
 **[Agent skill](skills/qnx-containers/SKILL.md)** · [Devpost](https://devpost.com/software/pallet)
 
 Pallet builds QNX 8.0 container images straight from the QNX SDP, without Docker and without root, checks them
